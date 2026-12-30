@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.local.LocalUsageStore
 import com.example.data.model.CloudState
 import com.example.data.model.ThemeMode
 import com.example.data.remote.FirestoreRepository
@@ -137,9 +138,12 @@ fun AppContent() {
             val repository = remember(user.uid) {
                 FirestoreRepository(context.applicationContext)
             }
+            val localStore = remember(user.uid) {
+                LocalUsageStore(context.applicationContext)
+            }
             val viewModel: DependencyViewModel = viewModel(
                 key = user.uid,
-                factory = DependencyViewModel.Factory(repository, user.uid)
+                factory = DependencyViewModel.Factory(repository, localStore, user.uid)
             )
             val cloudState by viewModel.uiState.collectAsStateWithLifecycle()
             val themeMode = (cloudState as? CloudState.Success)?.data?.themeMode ?: ThemeMode.SYSTEM
@@ -365,7 +369,7 @@ private fun AuthenticatedAppShell(
                             when (target) {
                                 AppDestination.DASHBOARD -> NewDashboardScreen(
                                     state = data,
-                                    onRefreshUsage = { viewModel.refreshUsageAccessAndSync(context, forceToast = true) },
+                                    onRefreshUsage = { viewModel.refreshUsageAccessAndSync(context, forceToast = true, forceSync = true) },
                                     onOpenPermissionSetup = { viewModel.setPermissionDialogVisible(true) },
                                     onNavigate = viewModel::navigateTo,
                                     onOpenAnalysis = viewModel::openAnalysis
@@ -428,6 +432,7 @@ private fun AuthenticatedAppShell(
                                     onThemeModeChange = { mode ->
                                         viewModel.updatePreferences(context = context, themeMode = mode)
                                     },
+                                    onToggleCloudSync = viewModel::setCloudSyncEnabled,
                                     onSignOut = onSignOutAction,
                                     onDeleteAllData = { viewModel.deleteAllCloudData(context) }
                                 )
@@ -440,7 +445,7 @@ private fun AuthenticatedAppShell(
                             hasPermission = data.hasUsagePermission,
                             onDismiss = { viewModel.setPermissionDialogVisible(false) },
                             onRefreshCheck = {
-                                viewModel.refreshUsageAccessAndSync(context, forceToast = true)
+                                viewModel.refreshUsageAccessAndSync(context, forceToast = true, forceSync = true)
                                 viewModel.setPermissionDialogVisible(false)
                             }
                         )

@@ -16,7 +16,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.VideogameAsset
@@ -49,6 +53,7 @@ import com.example.ui.theme.BalanceTheme
 import com.example.ui.viewmodel.AnalysisSubTab
 import com.example.ui.viewmodel.AppDestination
 import com.example.ui.viewmodel.DependencyUiState
+import com.example.usage.UsageStatsCollector
 
 @Composable
 fun NewDashboardScreen(
@@ -104,12 +109,101 @@ fun NewDashboardScreen(
             }
         }
 
+        // Sync mode status pill
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (state.cloudSyncEnabled) ext.softPanelBg else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        1.dp,
+                        if (state.cloudSyncEnabled) ext.softPanelBorder else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier.testTag("dashboard_sync_mode_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (state.cloudSyncEnabled) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = if (state.cloudSyncEnabled) "Cloud sync enabled" else "Local-only mode",
+                            tint = if (state.cloudSyncEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (state.cloudSyncEnabled) "Cloud synced" else "Local-only mode",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.cloudSyncEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (state.todayMeta.usedFallbackPackages.isNotEmpty()) {
+                    Text(
+                        text = "${state.todayMeta.usedFallbackPackages.size} app(s) estimated via aggregate stats",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         if (!state.hasUsagePermission) {
             item {
                 UsagePermissionBanner(
                     onGrantClick = onOpenPermissionSetup,
                     modifier = Modifier.widthIn(max = 680.dp)
                 )
+            }
+        }
+
+        // Non-clinical excessive usage awareness banner
+        if (state.patterns.isExcessiveUsage && state.todayTotalMinutes > 0) {
+            item {
+                Surface(
+                    onClick = { onOpenAnalysis(AnalysisSubTab.FEEDBACK) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = ext.entertainmentBg,
+                    border = BorderStroke(1.dp, ext.entertainmentColor.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 680.dp)
+                        .testTag("dashboard_excessive_alert_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = "Usage awareness alert",
+                            tint = ext.entertainmentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "High daily usage awareness",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.entertainmentColor
+                            )
+                            Text(
+                                text = state.patterns.excessiveReason
+                                    ?: "You passed your ${goalHours}h goal today. Consider a short screen-free break (awareness only, not a diagnosis).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -214,9 +308,30 @@ fun NewDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StatTile(
-                        label = "Apps used today",
-                        value = state.todayApps.size.toString(),
-                        subtitle = "Distinct apps recorded",
+                        label = "Total launches",
+                        value = if (state.todayMeta.launchCountReliable) state.patterns.totalLaunches.toString() else "—",
+                        subtitle = if (state.todayMeta.launchCountReliable) "Across ${state.todayApps.size} app(s)" else "Estimated from aggregates",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatTile(
+                        label = "Longest session",
+                        value = if (state.patterns.longestSessionMinutes > 0) "${state.patterns.longestSessionMinutes}m" else "—",
+                        subtitle = state.patterns.longestSessionAppName ?: "No session recorded yet",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatTile(
+                        label = "First / last usage",
+                        value = if (state.todayMeta.firstUsedAtMillis != null) {
+                            "${UsageStatsCollector.formatTimeOfDay(state.todayMeta.firstUsedAtMillis)}"
+                        } else "—",
+                        subtitle = if (state.todayMeta.lastUsedAtMillis != null) {
+                            "Last observed ${UsageStatsCollector.formatTimeOfDay(state.todayMeta.lastUsedAtMillis)}"
+                        } else "Pending event data",
                         modifier = Modifier.weight(1f)
                     )
                     StatTile(
@@ -225,6 +340,61 @@ fun NewDashboardScreen(
                         subtitle = state.dailyQuote,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+
+        // Most-used app spotlight card
+        state.mostUsedAppToday?.let { topApp ->
+            item {
+                BalanceCard(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .clickable { onNavigate(AppDestination.APPS) }
+                        .testTag("dashboard_most_used_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            FeatureIconBadge(
+                                icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                                tint = MaterialTheme.colorScheme.primary,
+                                backgroundColor = ext.violetBg,
+                                size = 40.dp
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                EyebrowText("MOST-USED APP TODAY")
+                                Text(
+                                    text = topApp.appName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${topApp.launchCount} open(s) · Longest ${topApp.longestSessionMinutes}m",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = BalanceAnalytics.formatMinutes(topApp.minutes.toInt()),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            CategoryPill(topApp.resolvedCategory())
+                        }
+                    }
                 }
             }
         }

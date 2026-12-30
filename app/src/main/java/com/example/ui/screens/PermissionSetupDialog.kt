@@ -53,9 +53,9 @@ fun PermissionSetupDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (hasPermission) {
-                        "Digital Dependency can now read daily app durations and launch counts using Android's official UsageStatsManager."
+                        "Digital Dependency can now read daily app durations, session timestamps, and launch counts using Android's official UsageStatsManager."
                     } else {
-                        "To analyze daily screen time and usage patterns, Android requires you to explicitly enable Usage Access in system settings."
+                        "To analyze daily screen time and usage patterns, Android requires you to explicitly enable Usage Access in system settings. When you return, the app automatically detects access and syncs — no data is ever invented while disabled."
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )

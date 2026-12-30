@@ -69,6 +69,7 @@ fun SettingsPrivacyScreen(
     onUpdateSchedule: (focusStart: Int, focusEnd: Int, bedtime: Int) -> Unit,
     onUpdateNotifications: (focus: Boolean, breaks: Boolean, goals: Boolean, bedtime: Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onToggleCloudSync: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAllData: () -> Unit,
     modifier: Modifier = Modifier
@@ -403,7 +404,19 @@ fun SettingsPrivacyScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
+                ReminderSwitchRow(
+                    title = "Cloud synchronization",
+                    subtitle = if (state.cloudSyncEnabled) {
+                        "Syncs usage summaries with your private Firebase account."
+                    } else {
+                        "Paused — tracking stays on this device only."
+                    },
+                    checked = state.cloudSyncEnabled,
+                    tag = "switch_cloud_sync",
+                    onCheckedChange = onToggleCloudSync
+                )
+                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { showDeleteDialog = true },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -424,7 +437,7 @@ fun SettingsPrivacyScreen(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text("Delete all stored data?") },
             text = {
-                Text("This permanently deletes your screen-time records, app summaries, categories, feedback notes, saved reports, habits, and assessment history from Cloud Firestore.")
+                Text("This permanently deletes your on-device usage cache and your screen-time records, app summaries, categories, feedback notes, saved reports, habits, and assessment history from Cloud Firestore.")
             },
             confirmButton = {
                 Button(

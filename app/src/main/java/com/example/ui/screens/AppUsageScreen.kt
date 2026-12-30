@@ -57,8 +57,13 @@ import com.example.ui.components.BalanceCard
 import com.example.ui.components.CategoryPill
 import com.example.ui.components.PageHeader
 import com.example.ui.components.UsagePermissionBanner
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import com.example.ui.theme.BalanceTheme
 import com.example.ui.viewmodel.DependencyUiState
+import com.example.usage.UsageStatsCollector
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -224,6 +229,12 @@ fun AppUsageScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
+                                    } else if (state.allDailyMeta[app.dateKey]?.usedFallbackPackages?.contains(app.packageName) == true) {
+                                        Text(
+                                            text = "Est.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
                                     }
                                 }
                                 Text(
@@ -265,15 +276,23 @@ fun AppUsageScreen(
         }
     }
 
-    // Category correction dialog
+    // Category correction & session detail dialog
     editingApp?.let { app ->
+        val appSessions = remember(state.todaySessions, app) {
+            if (app.dateKey == BalanceAnalytics.todayKey()) {
+                state.todaySessions.filter { it.packageName == app.packageName }
+            } else emptyList()
+        }
         AlertDialog(
             onDismissRequest = { editingApp = null },
-            title = { Text("Categorize ${app.appName}") },
+            title = { Text(app.appName) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = "Choose the category that best describes this app. Your override syncs to your account.",
+                        text = "Choose the category that best describes this app. Your override applies across days.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -287,6 +306,58 @@ fun AppUsageScreen(
                             },
                             label = { Text("${cat.label} — ${cat.tagline}") },
                             modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (appSessions.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Recorded sessions today (${appSessions.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        appSessions.take(8).forEach { session ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${UsageStatsCollector.formatTimeOfDay(session.startMillis)} → ${UsageStatsCollector.formatTimeOfDay(session.endMillis)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (session.ongoing) {
+                                            Text(
+                                                text = "Ongoing during last sync",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${session.durationMinutes}m",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    } else if (state.allDailyMeta[app.dateKey]?.usedFallbackPackages?.contains(app.packageName) == true) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Per-session timestamps weren't available for this app, so duration uses Android aggregate stats.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

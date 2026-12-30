@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,7 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
-import coil3.compose.AsyncImage
+import androidx.compose.foundation.Image
 import com.example.R
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleSignInClicked
@@ -88,9 +87,7 @@ fun OnboardingAuthScreen(
         )
     }
 
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_hero_balance)
-    } else null
+    val heroPainter = painterResource(R.drawable.img_hero_balance)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -153,11 +150,9 @@ fun OnboardingAuthScreen(
                     shape = RoundedCornerShape(22.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    AsyncImage(
-                        model = R.drawable.img_hero_balance,
+                    Image(
+                        painter = heroPainter,
                         contentDescription = stringResource(R.string.hero_banner_desc),
-                        placeholder = previewPainter,
-                        error = previewPainter,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()

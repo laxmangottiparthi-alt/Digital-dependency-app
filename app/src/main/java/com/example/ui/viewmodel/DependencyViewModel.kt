@@ -5,13 +5,17 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.LocalUsageCache
+import com.example.data.local.LocalUsageStore
 import com.example.data.model.AppCategory
 import com.example.data.model.AppCategoryOverride
 import com.example.data.model.AppUsageRecord
+import com.example.data.model.AppUsageSession
 import com.example.data.model.AssessmentRecord
 import com.example.data.model.CategoryBreakdownItem
 import com.example.data.model.CloudState
 import com.example.data.model.DailyRecord
+import com.example.data.model.DailyTrackingMeta
 import com.example.data.model.FeedbackItem
 import com.example.data.model.FeedbackType
 import com.example.data.model.HabitLog
@@ -46,6 +50,19 @@ enum class AppDestination {
     DASHBOARD, APPS, ANALYSIS, REPORTS, SETTINGS
 }
 
+data class FocusTimerState(
+    val selectedMinutes: Int = 25,
+    val remainingSeconds: Int = 25 * 60,
+    val isRunning: Boolean = false,
+    val message: String = "Put your phone in another room, then press Start."
+) {
+    val progress: Float
+        get() {
+            val total = selectedMinutes * 60
+            return if (total > 0) (total - remainingSeconds).toFloat() / total.toFloat() else 0f
+        }
+}
+
 enum class AnalysisSubTab(val label: String) {
     PATTERNS("Patterns"),
     FEEDBACK("Feedback"),
@@ -58,10 +75,16 @@ data class DependencyUiState(
     val profile: UserProfile = UserProfile(),
     val hasUsagePermission: Boolean = false,
     val isSyncingUsage: Boolean = false,
+    val cloudSyncEnabled: Boolean = true,
     val lastSyncedLabel: String? = null,
+    val lastSyncedAtMillis: Long = 0L,
     val dailyRecords: List<DailyRecord> = emptyList(),
     val allUsage: List<AppUsageRecord> = emptyList(),
     val todayApps: List<AppUsageRecord> = emptyList(),
+    val mostUsedAppToday: AppUsageRecord? = null,
+    val todaySessions: List<AppUsageSession> = emptyList(),
+    val todayMeta: DailyTrackingMeta = DailyTrackingMeta(BalanceAnalytics.todayKey()),
+    val allDailyMeta: Map<String, DailyTrackingMeta> = emptyMap(),
     val todayTotalMinutes: Int = 0,
     val yesterdayTotalMinutes: Int = 0,
     val todayCategoryBreakdown: List<CategoryBreakdownItem> = DependencyAnalyzer.breakdownByCategory(emptyList()),
@@ -91,6 +114,7 @@ data class DependencyUiState(
 
 class DependencyViewModel(
     private val repository: FirestoreRepository,
+    private val localStore: LocalUsageStore,
     val currentUserId: String
 ) : ViewModel() {
 
@@ -102,7 +126,9 @@ class DependencyViewModel(
 
     private val _hasUsagePermission = MutableStateFlow(false)
     private val _isSyncing = MutableStateFlow(false)
+    private val _cloudSyncEnabled = MutableStateFlow(localStore.isCloudSyncEnabled(currentUserId))
     private val _lastSyncedLabel = MutableStateFlow<String?>(null)
+    private val _localCache = MutableStateFlow(LocalUsageCache())
     private val _showPermissionDialog = MutableStateFlow(false)
     val showPermissionDialog: StateFlow<Boolean> = _showPermissionDialog.asStateFlow()
 
@@ -117,6 +143,8 @@ class DependencyViewModel(
 
     private var timerJob: Job? = null
     private var timerEndMillis: Long = 0L
+    private var lastAutoSyncMillis: Long = 0L
+    private var lastPermissionGranted: Boolean? = null
 
     private data class UsageDataBundle(
         val profile: UserProfile?,
@@ -137,7 +165,9 @@ class DependencyViewModel(
         val isSyncing: Boolean,
         val lastSynced: String?,
         val startDate: String,
-        val endDate: String
+        val endDate: String,
+        val cloudSyncEnabled: Boolean,
+        val cache: LocalUsageCache
     )
 
     private val usageBundle = combine(
@@ -158,14 +188,29 @@ class DependencyViewModel(
         WellnessDataBundle(feedback, reports, habits, assessments)
     }
 
+    private val syncMetaBundle = combine(
+        _cloudSyncEnabled,
+        _localCache
+    ) { syncEnabled, cache ->
+        syncEnabled to cache
+    }
+
     private val controlsBundle = combine(
         _hasUsagePermission,
         _isSyncing,
         _lastSyncedLabel,
-        _reportStart,
-        _reportEnd
-    ) { perm, syncing, last, start, end ->
-        LocalControlState(perm, syncing, last, start, end)
+        combine(_reportStart, _reportEnd) { s, e -> s to e },
+        syncMetaBundle
+    ) { perm, syncing, last, dates, syncMeta ->
+        LocalControlState(
+            hasPermission = perm,
+            isSyncing = syncing,
+            lastSynced = last,
+            startDate = dates.first,
+            endDate = dates.second,
+            cloudSyncEnabled = syncMeta.first,
+            cache = syncMeta.second
+        )
     }
 
     val uiState: StateFlow<CloudState<DependencyUiState>> = combine(
@@ -178,14 +223,36 @@ class DependencyViewModel(
         val yesterdayKey = BalanceAnalytics.dateKeyDaysAgo(1)
         val overrideMap = u.overrides.associate { it.packageName to it.resolvedCategory() }
 
-        val normalizedUsage = u.usage.map { rec ->
+        // Merge Firestore records with local on-device cache (deduplicated by dateKey|packageName).
+        val mergedUsageMap = LinkedHashMap<String, AppUsageRecord>()
+        u.usage.forEach { rec -> mergedUsageMap["${rec.dateKey}|${rec.packageName}"] = rec }
+        c.cache.appUsage.forEach { rec ->
+            val key = "${rec.dateKey}|${rec.packageName}"
+            val existing = mergedUsageMap[key]
+            // Prefer local cache for freshly tracked auto entries or when cloud sync is disabled.
+            if (existing == null || !c.cloudSyncEnabled || (!existing.manual && !rec.manual)) {
+                mergedUsageMap[key] = rec
+            }
+        }
+
+        val normalizedUsage = mergedUsageMap.values.map { rec ->
             val override = overrideMap[rec.packageName]
             if (override != null && override.name != rec.category) rec.copy(category = override.name) else rec
         }
 
+        val mergedDailyMap = LinkedHashMap<String, DailyRecord>()
+        u.daily.forEach { d -> mergedDailyMap[d.dateKey] = d }
+        c.cache.dailyRecords.forEach { d ->
+            if (!mergedDailyMap.containsKey(d.dateKey) || !c.cloudSyncEnabled || d.dateKey == todayKey) {
+                mergedDailyMap[d.dateKey] = d
+            }
+        }
+        val mergedDaily = mergedDailyMap.values.sortedByDescending { it.dateKey }
+
         val todayApps = normalizedUsage
             .filter { it.dateKey == todayKey }
             .sortedByDescending { it.minutes }
+        val mostUsedAppToday = todayApps.firstOrNull()
         val todayTotal = todayApps.sumOf { it.minutes.toInt() }
         val yesterdayTotal = normalizedUsage
             .filter { it.dateKey == yesterdayKey }
@@ -202,7 +269,16 @@ class DependencyViewModel(
         val todayHabits = w.habits.firstOrNull { it.dateKey == todayKey }
             ?.completedIndices?.map { it.toInt() }?.toSet() ?: emptySet()
         val latestQuiz = w.assessments.firstOrNull()
-        val todayDaily = u.daily.firstOrNull { it.dateKey == todayKey }
+        val todayDaily = mergedDaily.firstOrNull { it.dateKey == todayKey }
+        val todaySessions = c.cache.sessions
+            .filter { it.dateKey == todayKey }
+            .sortedByDescending { it.startMillis }
+        val todayMeta = c.cache.dailyMeta[todayKey] ?: DailyTrackingMeta(
+            dateKey = todayKey,
+            totalLaunches = todayApps.sumOf { it.launchCount.toInt() },
+            longestSessionMinutes = todayApps.maxOfOrNull { it.longestSessionMinutes.toInt() } ?: 0,
+            longestSessionAppName = todayApps.maxByOrNull { it.longestSessionMinutes }?.appName
+        )
 
         val patterns = DependencyAnalyzer.analyzePatterns(
             todayApps = todayApps,
@@ -210,7 +286,9 @@ class DependencyViewModel(
             longSessionsCount = todayDaily?.longSessions?.toInt() ?: 0,
             rapidReopensCount = todayDaily?.rapidReopens?.toInt() ?: 0,
             focusWindowMinutes = todayDaily?.focusWindowMinutes?.toInt() ?: 0,
-            lateNightMinutes = todayDaily?.lateNightMinutes?.toInt() ?: 0
+            lateNightMinutes = todayDaily?.lateNightMinutes?.toInt() ?: 0,
+            goalHours = profile.dailyGoalHours.toInt(),
+            longestSessionAppName = todayMeta.longestSessionAppName
         )
 
         val rangeReport = DependencyAnalyzer.buildRangeReport(
@@ -237,19 +315,28 @@ class DependencyViewModel(
             todayBreakdown = todayBreakdown,
             patterns = patterns,
             goalHours = profile.dailyGoalHours.toInt(),
-            dailyRecords = u.daily,
+            dailyRecords = mergedDaily,
             report = rangeReport
         )
+
+        val lastSyncMillis = c.cache.lastSyncedAtMillis
+        val resolvedLastSyncLabel = c.lastSynced ?: formatSyncLabel(lastSyncMillis, c.cloudSyncEnabled)
 
         CloudState.Success(
             DependencyUiState(
                 profile = profile,
                 hasUsagePermission = c.hasPermission,
                 isSyncingUsage = c.isSyncing,
-                lastSyncedLabel = c.lastSynced,
-                dailyRecords = u.daily,
+                cloudSyncEnabled = c.cloudSyncEnabled,
+                lastSyncedLabel = resolvedLastSyncLabel,
+                lastSyncedAtMillis = lastSyncMillis,
+                dailyRecords = mergedDaily,
                 allUsage = normalizedUsage,
                 todayApps = todayApps,
+                mostUsedAppToday = mostUsedAppToday,
+                todaySessions = todaySessions,
+                todayMeta = todayMeta,
+                allDailyMeta = c.cache.dailyMeta,
                 todayTotalMinutes = todayTotal,
                 yesterdayTotalMinutes = yesterdayTotal,
                 todayCategoryBreakdown = todayBreakdown,
@@ -287,7 +374,16 @@ class DependencyViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureProfileExists(currentUserId)
+            val loaded = localStore.loadCache(currentUserId)
+            _localCache.value = loaded
+            if (loaded.lastSyncedAtMillis > 0L) {
+                _lastSyncedLabel.value = formatSyncLabel(loaded.lastSyncedAtMillis, _cloudSyncEnabled.value)
+            }
+        }
+        viewModelScope.launch {
+            if (_cloudSyncEnabled.value) {
+                repository.ensureProfileExists(currentUserId)
+            }
         }
     }
 
@@ -317,16 +413,45 @@ class DependencyViewModel(
         _reportEnd.value = if (endDate >= startDate) endDate else startDate
     }
 
-    fun refreshUsageAccessAndSync(context: Context, forceToast: Boolean = false) {
+    fun setCloudSyncEnabled(enabled: Boolean) {
+        localStore.setCloudSyncEnabled(currentUserId, enabled)
+        _cloudSyncEnabled.value = enabled
+        val ts = _localCache.value.lastSyncedAtMillis
+        _lastSyncedLabel.value = formatSyncLabel(ts, enabled)
+        _snackbarMessage.value = if (enabled) {
+            "Cloud sync enabled. Usage summaries will sync to your private account."
+        } else {
+            "Cloud sync paused. Usage tracking stays on this device only."
+        }
+    }
+
+    fun refreshUsageAccessAndSync(
+        context: Context,
+        forceToast: Boolean = false,
+        forceSync: Boolean = false
+    ) {
         val granted = UsageStatsCollector.hasUsageAccess(context)
+        val justGranted = lastPermissionGranted == false && granted
+        lastPermissionGranted = granted
         _hasUsagePermission.value = granted
+
         if (!granted) {
-            if (forceToast) {
-                _snackbarMessage.value = "Usage Access permission is not granted yet."
+            if (forceToast || forceSync) {
+                _snackbarMessage.value = "Usage Access is disabled. Enable it in Settings to track screen time automatically."
             }
             return
         }
+
+        if (justGranted) {
+            _snackbarMessage.value = "Usage Access enabled — syncing your usage stats..."
+        }
+
+        val now = System.currentTimeMillis()
+        if (!forceSync && !forceToast && !justGranted && (now - lastAutoSyncMillis) < AUTO_SYNC_THROTTLE_MS) {
+            return
+        }
         if (_isSyncing.value) return
+
         viewModelScope.launch {
             _isSyncing.value = true
             try {
@@ -335,6 +460,11 @@ class DependencyViewModel(
                 val profile = currentData?.profile ?: UserProfile(userId = currentUserId)
                 val todayHabits = currentData?.todayCompletedHabits?.size ?: 0
                 val quizScore = currentData?.latestAssessment?.score?.toInt()
+                val existingUsageByKey = (currentData?.allUsage ?: emptyList())
+                    .associateBy { "${it.dateKey}|${it.packageName}" }
+                val existingDailyByKey = (currentData?.dailyRecords ?: emptyList())
+                    .associateBy { it.dateKey }
+                val syncToCloud = _cloudSyncEnabled.value
 
                 val collectedDays = withContext(Dispatchers.IO) {
                     (0..6).mapNotNull { daysAgo ->
@@ -344,15 +474,45 @@ class DependencyViewModel(
                             categoryOverrides = overrides,
                             focusStartHour = profile.focusStartHour.toInt(),
                             focusEndHour = profile.focusEndHour.toInt(),
-                            bedtimeHour = profile.bedtimeHour.toInt()
+                            bedtimeHour = profile.bedtimeHour.toInt(),
+                            nowMillis = now
                         )
                     }
                 }
 
+                val updatedUsageMap = LinkedHashMap<String, AppUsageRecord>()
+                _localCache.value.appUsage.forEach { rec ->
+                    updatedUsageMap["${rec.dateKey}|${rec.packageName}"] = rec
+                }
+                val updatedDailyMap = LinkedHashMap<String, DailyRecord>()
+                _localCache.value.dailyRecords.forEach { d ->
+                    updatedDailyMap[d.dateKey] = d
+                }
+                val updatedMetaMap = LinkedHashMap<String, DailyTrackingMeta>(_localCache.value.dailyMeta)
+                val collectedDateKeys = collectedDays.map { it.dateKey }.toSet()
+                val retainedSessions = _localCache.value.sessions
+                    .filterNot { it.dateKey in collectedDateKeys }
+                    .toMutableList()
+
+                var cloudWrites = 0
+
                 collectedDays.forEach { day ->
-                    day.apps.take(25).forEach { app ->
-                        repository.upsertAppUsage(currentUserId, app)
+                    val topApps = day.apps.take(25)
+                    topApps.forEach { app ->
+                        val key = "${app.dateKey}|${app.packageName}"
+                        val existing = existingUsageByKey[key]
+                        if (existing == null || !existing.manual) {
+                            updatedUsageMap[key] = app
+                        }
+                        if (syncToCloud && shouldWriteAppUsage(existing, app)) {
+                            repository.upsertAppUsage(currentUserId, app)
+                            cloudWrites++
+                        }
                     }
+
+                    retainedSessions.addAll(day.sessions)
+                    updatedMetaMap[day.dateKey] = day.meta
+
                     val breakdown = DependencyAnalyzer.breakdownByCategory(day.apps)
                     val total = day.apps.sumOf { it.minutes.toInt() }
                     val score = DependencyAnalyzer.calculateWellnessScore(
@@ -364,29 +524,52 @@ class DependencyViewModel(
                         todayHabitsCount = todayHabits,
                         assessmentScore = quizScore
                     )
-                    repository.upsertDailyRecord(
-                        currentUserId,
-                        DailyRecord(
-                            dateKey = day.dateKey,
-                            totalMinutes = total.toLong(),
-                            appCount = day.apps.size.toLong(),
-                            educationalMinutes = breakdown.first { it.category == AppCategory.EDUCATIONAL }.minutes.toLong(),
-                            productivityMinutes = breakdown.first { it.category == AppCategory.PRODUCTIVITY }.minutes.toLong(),
-                            socialMediaMinutes = breakdown.first { it.category == AppCategory.SOCIAL_MEDIA }.minutes.toLong(),
-                            entertainmentMinutes = breakdown.first { it.category == AppCategory.ENTERTAINMENT }.minutes.toLong(),
-                            gamingMinutes = breakdown.first { it.category == AppCategory.GAMING }.minutes.toLong(),
-                            otherMinutes = breakdown.first { it.category == AppCategory.OTHER }.minutes.toLong(),
-                            wellnessScore = score.toLong(),
-                            longSessions = day.longSessionsCount.toLong(),
-                            rapidReopens = day.rapidReopensCount.toLong(),
-                            focusWindowMinutes = day.focusWindowMinutes.toLong(),
-                            lateNightMinutes = day.lateNightMinutes.toLong()
-                        )
+                    val dailyRecord = DailyRecord(
+                        id = day.dateKey,
+                        dateKey = day.dateKey,
+                        totalMinutes = total.toLong(),
+                        appCount = day.apps.size.toLong(),
+                        educationalMinutes = breakdown.first { it.category == AppCategory.EDUCATIONAL }.minutes.toLong(),
+                        productivityMinutes = breakdown.first { it.category == AppCategory.PRODUCTIVITY }.minutes.toLong(),
+                        socialMediaMinutes = breakdown.first { it.category == AppCategory.SOCIAL_MEDIA }.minutes.toLong(),
+                        entertainmentMinutes = breakdown.first { it.category == AppCategory.ENTERTAINMENT }.minutes.toLong(),
+                        gamingMinutes = breakdown.first { it.category == AppCategory.GAMING }.minutes.toLong(),
+                        otherMinutes = breakdown.first { it.category == AppCategory.OTHER }.minutes.toLong(),
+                        wellnessScore = score.toLong(),
+                        longSessions = day.longSessionsCount.toLong(),
+                        rapidReopens = day.rapidReopensCount.toLong(),
+                        focusWindowMinutes = day.focusWindowMinutes.toLong(),
+                        lateNightMinutes = day.lateNightMinutes.toLong()
                     )
+                    updatedDailyMap[day.dateKey] = dailyRecord
+                    if (syncToCloud && shouldWriteDailyRecord(existingDailyByKey[day.dateKey], dailyRecord)) {
+                        repository.upsertDailyRecord(currentUserId, dailyRecord)
+                        cloudWrites++
+                    }
                 }
 
-                _lastSyncedLabel.value = "Synced just now"
-                if (forceToast) _snackbarMessage.value = "Usage stats refreshed from Android."
+                val syncedAt = System.currentTimeMillis()
+                lastAutoSyncMillis = syncedAt
+                val newCache = LocalUsageCache(
+                    dailyRecords = updatedDailyMap.values.sortedByDescending { it.dateKey }.take(90),
+                    appUsage = updatedUsageMap.values
+                        .sortedWith(compareByDescending<AppUsageRecord> { it.dateKey }.thenByDescending { it.minutes })
+                        .take(600),
+                    sessions = retainedSessions.sortedByDescending { it.startMillis }.take(400),
+                    dailyMeta = updatedMetaMap,
+                    lastSyncedAtMillis = syncedAt
+                )
+                localStore.saveCache(currentUserId, newCache)
+                _localCache.value = newCache
+                _lastSyncedLabel.value = formatSyncLabel(syncedAt, syncToCloud)
+
+                if (forceToast || forceSync) {
+                    _snackbarMessage.value = when {
+                        !syncToCloud -> "Usage stats updated locally (cloud sync paused)."
+                        cloudWrites == 0 -> "Usage stats are already up to date."
+                        else -> "Usage stats refreshed and synced."
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -397,41 +580,106 @@ class DependencyViewModel(
         }
     }
 
+    private fun shouldWriteAppUsage(existing: AppUsageRecord?, incoming: AppUsageRecord): Boolean {
+        if (existing == null) return true
+        if (existing.manual) return false
+        return existing.minutes != incoming.minutes ||
+            existing.launchCount != incoming.launchCount ||
+            existing.longestSessionMinutes != incoming.longestSessionMinutes ||
+            existing.category != incoming.category ||
+            existing.appName != incoming.appName
+    }
+
+    private fun shouldWriteDailyRecord(existing: DailyRecord?, incoming: DailyRecord): Boolean {
+        if (existing == null) return true
+        return existing.totalMinutes != incoming.totalMinutes ||
+            existing.appCount != incoming.appCount ||
+            existing.educationalMinutes != incoming.educationalMinutes ||
+            existing.productivityMinutes != incoming.productivityMinutes ||
+            existing.socialMediaMinutes != incoming.socialMediaMinutes ||
+            existing.entertainmentMinutes != incoming.entertainmentMinutes ||
+            existing.gamingMinutes != incoming.gamingMinutes ||
+            existing.otherMinutes != incoming.otherMinutes ||
+            existing.wellnessScore != incoming.wellnessScore ||
+            existing.longSessions != incoming.longSessions ||
+            existing.rapidReopens != incoming.rapidReopens ||
+            existing.focusWindowMinutes != incoming.focusWindowMinutes ||
+            existing.lateNightMinutes != incoming.lateNightMinutes
+    }
+
+    private fun formatSyncLabel(millis: Long, syncEnabled: Boolean): String? {
+        if (millis <= 0L) return if (syncEnabled) null else "Local-only mode"
+        val time = UsageStatsCollector.formatTimeOfDay(millis)
+        return if (syncEnabled) "Synced $time" else "Saved locally $time"
+    }
+
     fun addManualUsage(appName: String, minutes: Int, category: AppCategory, dateKey: String) {
         viewModelScope.launch {
             val cleanName = appName.trim().take(80)
             val pkg = "manual.${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "app" }}"
-            val result = repository.upsertAppUsage(
-                currentUserId,
-                AppUsageRecord(
-                    packageName = pkg,
-                    appName = cleanName,
-                    dateKey = dateKey,
-                    minutes = minutes.coerceIn(1, 1440).toLong(),
-                    launchCount = 1L,
-                    longestSessionMinutes = minutes.coerceIn(1, 1440).toLong(),
-                    category = category.name,
-                    manual = true
-                )
+            val entry = AppUsageRecord(
+                id = "${dateKey}_$pkg",
+                packageName = pkg,
+                appName = cleanName,
+                dateKey = dateKey,
+                minutes = minutes.coerceIn(1, 1440).toLong(),
+                launchCount = 1L,
+                longestSessionMinutes = minutes.coerceIn(1, 1440).toLong(),
+                category = category.name,
+                manual = true
             )
-            _snackbarMessage.value = if (result.isSuccess) "Entry saved to your account." else "Could not save entry."
+            // Always update local cache immediately.
+            val cur = _localCache.value
+            val updatedApps = cur.appUsage
+                .filterNot { it.dateKey == entry.dateKey && it.packageName == entry.packageName }
+                .plus(entry)
+            val newCache = cur.copy(appUsage = updatedApps)
+            localStore.saveCache(currentUserId, newCache)
+            _localCache.value = newCache
+
+            if (_cloudSyncEnabled.value) {
+                val result = repository.upsertAppUsage(currentUserId, entry)
+                _snackbarMessage.value = if (result.isSuccess) "Entry saved to your account." else "Saved locally; cloud sync failed."
+            } else {
+                _snackbarMessage.value = "Entry saved locally on this device."
+            }
         }
     }
 
     fun deleteUsageEntry(entryId: String) {
         viewModelScope.launch {
-            val result = repository.deleteAppUsage(currentUserId, entryId)
-            if (result.isFailure) _snackbarMessage.value = "Could not delete entry."
+            val cur = _localCache.value
+            val updatedApps = cur.appUsage.filterNot { it.id == entryId || "${it.dateKey}_${it.packageName}" == entryId }
+            val newCache = cur.copy(appUsage = updatedApps)
+            localStore.saveCache(currentUserId, newCache)
+            _localCache.value = newCache
+
+            if (_cloudSyncEnabled.value) {
+                val result = repository.deleteAppUsage(currentUserId, entryId)
+                if (result.isFailure) _snackbarMessage.value = "Could not delete entry from cloud."
+            }
         }
     }
 
     fun updateAppCategory(packageName: String, appName: String, newCategory: AppCategory) {
         viewModelScope.launch {
-            val result = repository.setAppCategoryOverride(currentUserId, packageName, appName, newCategory)
-            _snackbarMessage.value = if (result.isSuccess) {
-                "$appName moved to ${newCategory.label}."
+            val cur = _localCache.value
+            val updatedApps = cur.appUsage.map { rec ->
+                if (rec.packageName == packageName) rec.copy(category = newCategory.name) else rec
+            }
+            val newCache = cur.copy(appUsage = updatedApps)
+            localStore.saveCache(currentUserId, newCache)
+            _localCache.value = newCache
+
+            if (_cloudSyncEnabled.value) {
+                val result = repository.setAppCategoryOverride(currentUserId, packageName, appName, newCategory)
+                _snackbarMessage.value = if (result.isSuccess) {
+                    "$appName moved to ${newCategory.label}."
+                } else {
+                    "Updated locally; could not sync category."
+                }
             } else {
-                "Could not update category."
+                _snackbarMessage.value = "$appName moved to ${newCategory.label} locally."
             }
         }
     }
@@ -503,6 +751,11 @@ class DependencyViewModel(
 
         ReminderScheduler.syncReminders(context, nf, nb, ng, nbed, start, bed)
 
+        if (!_cloudSyncEnabled.value) {
+            _snackbarMessage.value = "Reminders updated locally. Enable cloud sync to save preferences across devices."
+            return
+        }
+
         viewModelScope.launch {
             repository.updatePreferences(
                 uid = currentUserId,
@@ -522,11 +775,16 @@ class DependencyViewModel(
     fun deleteAllCloudData(context: Context) {
         viewModelScope.launch {
             ReminderScheduler.syncReminders(context, false, false, false, false, 9, 22)
+            localStore.clearUserCache(currentUserId)
+            _localCache.value = LocalUsageCache()
+            _lastSyncedLabel.value = formatSyncLabel(0L, _cloudSyncEnabled.value)
+            lastAutoSyncMillis = 0L
+
             val result = repository.deleteAllUserData(currentUserId)
             _snackbarMessage.value = if (result.isSuccess) {
-                "All stored user data has been deleted."
+                "All local and cloud user data has been deleted."
             } else {
-                "Could not delete all records. Please retry."
+                "Local cache cleared. Cloud deletion failed — please retry."
             }
         }
     }
@@ -590,15 +848,17 @@ class DependencyViewModel(
 
     class Factory(
         private val repository: FirestoreRepository,
+        private val localStore: LocalUsageStore,
         private val currentUserId: String
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return DependencyViewModel(repository, currentUserId) as T
+            return DependencyViewModel(repository, localStore, currentUserId) as T
         }
     }
 
     private companion object {
         const val TAG = "DependencyVM"
+        const val AUTO_SYNC_THROTTLE_MS = 60_000L
     }
 }

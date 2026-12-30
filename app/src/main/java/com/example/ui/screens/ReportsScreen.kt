@@ -18,8 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.TrendingDown
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DateRangePicker
@@ -194,7 +194,7 @@ fun ReportsScreen(
                         ) {
                             if (trend != null) {
                                 Icon(
-                                    imageVector = if (trend <= 0) Icons.Rounded.TrendingDown else Icons.Rounded.TrendingUp,
+                                    imageVector = if (trend <= 0) Icons.AutoMirrored.Rounded.TrendingDown else Icons.AutoMirrored.Rounded.TrendingUp,
                                     contentDescription = if (trend <= 0) "Usage decreased" else "Usage increased",
                                     tint = if (trend <= 0) ext.productiveColor else ext.entertainmentColor
                                 )

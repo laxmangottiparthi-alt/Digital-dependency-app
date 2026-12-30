@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Digital Balance"
+rootProject.name = "Digital Dependency"
 include(":app")

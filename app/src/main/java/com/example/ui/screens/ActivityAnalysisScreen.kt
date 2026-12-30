@@ -77,6 +77,7 @@ import com.example.ui.theme.BalanceTheme
 import com.example.ui.viewmodel.AnalysisSubTab
 import com.example.ui.viewmodel.DependencyUiState
 import com.example.ui.viewmodel.FocusTimerState
+import com.example.usage.UsageStatsCollector
 
 @Composable
 fun ActivityAnalysisScreen(
@@ -197,6 +198,40 @@ private fun PatternsSection(state: DependencyUiState) {
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatTile(
+                        label = "Total launches",
+                        value = if (state.todayMeta.launchCountReliable) p.totalLaunches.toString() else "—",
+                        subtitle = if (state.todayMeta.launchCountReliable) "App opens today" else "Aggregate fallback used",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatTile(
+                        label = "Longest session",
+                        value = if (p.longestSessionMinutes > 0) "${p.longestSessionMinutes}m" else "—",
+                        subtitle = p.longestSessionAppName ?: "No session yet",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatTile(
+                        label = "First observed",
+                        value = UsageStatsCollector.formatTimeOfDay(state.todayMeta.firstUsedAtMillis),
+                        subtitle = "Earliest activity today",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatTile(
+                        label = "Last observed",
+                        value = UsageStatsCollector.formatTimeOfDay(state.todayMeta.lastUsedAtMillis),
+                        subtitle = "Latest activity today",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 StatTile(
                     label = "Late-evening screen time",
                     value = BalanceAnalytics.formatMinutes(p.lateNightMinutes),
@@ -285,6 +320,13 @@ private fun SmartFeedbackSection(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(tip.title, style = MaterialTheme.typography.titleLarge)
                         Text(tip.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        tip.ruleExplanation?.let { explanation ->
+                            Text(
+                                text = explanation,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }

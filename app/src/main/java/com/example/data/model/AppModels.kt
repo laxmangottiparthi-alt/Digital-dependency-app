@@ -195,19 +195,46 @@ data class CategoryBreakdownItem(
     val fraction: Float
 )
 
+data class AppUsageSession(
+    val dateKey: String,
+    val packageName: String,
+    val appName: String,
+    val startMillis: Long,
+    val endMillis: Long,
+    val durationMinutes: Int,
+    val ongoing: Boolean = false
+)
+
+data class DailyTrackingMeta(
+    val dateKey: String,
+    val firstUsedAtMillis: Long? = null,
+    val lastUsedAtMillis: Long? = null,
+    val usedFallbackPackages: Set<String> = emptySet(),
+    val totalLaunches: Int = 0,
+    val longestSessionMinutes: Int = 0,
+    val longestSessionAppName: String? = null,
+    val launchCountReliable: Boolean = true
+)
+
 data class PatternMetrics(
     val frequentApps: List<AppUsageRecord>,
     val longSessionsCount: Int,
     val rapidReopensCount: Int,
     val focusWindowMinutes: Int,
     val lateNightMinutes: Int,
-    val dailyChangePercent: Int?
+    val dailyChangePercent: Int?,
+    val totalLaunches: Int = 0,
+    val longestSessionMinutes: Int = 0,
+    val longestSessionAppName: String? = null,
+    val isExcessiveUsage: Boolean = false,
+    val excessiveReason: String? = null
 )
 
 data class SmartSuggestion(
     val title: String,
     val body: String,
-    val type: FeedbackType
+    val type: FeedbackType,
+    val ruleExplanation: String? = null
 )
 
 data class RangeReport(
