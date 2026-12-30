@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.ai.WellnessAiViewModel
 import com.example.data.local.LocalUsageStore
 import com.example.data.model.CloudState
 import com.example.data.model.ThemeMode
@@ -146,12 +147,14 @@ fun AppContent() {
                 key = user.uid,
                 factory = DependencyViewModel.Factory(repository, localStore, user.uid)
             )
+            val aiViewModel: WellnessAiViewModel = viewModel(key = "ai_${user.uid}")
             val cloudState by viewModel.uiState.collectAsStateWithLifecycle()
             val themeMode = (cloudState as? CloudState.Success)?.data?.themeMode ?: ThemeMode.SYSTEM
 
             DigitalBalanceTheme(themeMode = themeMode) {
                 AuthenticatedAppShell(
                     viewModel = viewModel,
+                    aiViewModel = aiViewModel,
                     cloudState = cloudState
                 )
             }
@@ -163,6 +166,7 @@ fun AppContent() {
 @Composable
 private fun AuthenticatedAppShell(
     viewModel: DependencyViewModel,
+    aiViewModel: WellnessAiViewModel,
     cloudState: CloudState<com.example.ui.viewmodel.DependencyUiState>
 ) {
     val context = LocalContext.current
@@ -174,6 +178,9 @@ private fun AuthenticatedAppShell(
     val focusState by viewModel.focusState.collectAsStateWithLifecycle()
     val showPermissionDialog by viewModel.showPermissionDialog.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val aiPlanState by aiViewModel.planState.collectAsStateWithLifecycle()
+    val aiMessages by aiViewModel.messages.collectAsStateWithLifecycle()
+    val aiChatStatus by aiViewModel.chatStatus.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackbarMessage) {
@@ -401,7 +408,13 @@ private fun AuthenticatedAppShell(
                                     onResetFocus = { viewModel.resetFocusTimer(context) },
                                     onToggleAutoLock = { enabled -> viewModel.setAutoLockEnabled(context, enabled) },
                                     onRefreshFocusLockStatus = { viewModel.refreshFocusLockStatus(context) },
-                                    onSaveAssessment = viewModel::saveAssessment
+                                    onSaveAssessment = viewModel::saveAssessment,
+                                    aiPlanState = aiPlanState,
+                                    aiMessages = aiMessages,
+                                    aiChatStatus = aiChatStatus,
+                                    onGenerateAiPlan = { aiViewModel.generateActionPlan(data) },
+                                    onSendAiMessage = { text -> aiViewModel.sendMessage(text, data) },
+                                    onClearAiChat = aiViewModel::clearChat
                                 )
 
                                 AppDestination.REPORTS -> ReportsScreen(

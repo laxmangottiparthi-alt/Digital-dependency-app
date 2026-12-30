@@ -74,6 +74,7 @@ data class FocusTimerState(
 enum class AnalysisSubTab(val label: String) {
     PATTERNS("Patterns"),
     FEEDBACK("Feedback"),
+    AI_COACH("AI Coach"),
     HABITS("Habits"),
     FOCUS("Focus"),
     QUIZ("Quiz")

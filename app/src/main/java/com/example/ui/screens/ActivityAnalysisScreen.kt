@@ -81,6 +81,9 @@ import com.example.ui.components.PageHeader
 import com.example.ui.components.ScoreRing
 import com.example.ui.components.StatTile
 import com.example.ui.theme.BalanceTheme
+import com.example.ai.AiChatMessage
+import com.example.ai.AiChatStatus
+import com.example.ai.AiPlanUiState
 import com.example.ui.viewmodel.AnalysisSubTab
 import com.example.ui.viewmodel.DependencyUiState
 import com.example.ui.viewmodel.FocusTimerState
@@ -101,6 +104,12 @@ fun ActivityAnalysisScreen(
     onToggleAutoLock: (Boolean) -> Unit,
     onRefreshFocusLockStatus: () -> Unit,
     onSaveAssessment: (Int) -> Unit,
+    aiPlanState: AiPlanUiState = AiPlanUiState.Idle,
+    aiMessages: List<AiChatMessage> = emptyList(),
+    aiChatStatus: AiChatStatus = AiChatStatus.Idle,
+    onGenerateAiPlan: () -> Unit = {},
+    onSendAiMessage: (String) -> Unit = {},
+    onClearAiChat: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -122,6 +131,14 @@ fun ActivityAnalysisScreen(
         when (activeTab) {
             AnalysisSubTab.PATTERNS -> PatternsSection(state)
             AnalysisSubTab.FEEDBACK -> SmartFeedbackSection(state, onSaveFeedbackNote)
+            AnalysisSubTab.AI_COACH -> AiCoachScreen(
+                planState = aiPlanState,
+                messages = aiMessages,
+                chatStatus = aiChatStatus,
+                onGeneratePlan = onGenerateAiPlan,
+                onSendMessage = onSendAiMessage,
+                onClearChat = onClearAiChat
+            )
             AnalysisSubTab.HABITS -> HabitsSection(state, onToggleHabit)
             AnalysisSubTab.FOCUS -> FocusTimerSection(
                 focusState = focusState,

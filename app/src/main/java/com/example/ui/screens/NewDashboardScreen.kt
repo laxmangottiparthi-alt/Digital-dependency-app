@@ -514,5 +514,42 @@ fun NewDashboardScreen(
                 }
             }
         }
+        // AI Wellness Coach teaser
+        item {
+            Surface(
+                onClick = { onOpenAnalysis(AnalysisSubTab.AI_COACH) },
+                shape = RoundedCornerShape(18.dp),
+                color = ext.softPanelBg,
+                border = BorderStroke(1.dp, ext.softPanelBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .testTag("dashboard_ai_coach_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FeatureIconBadge(
+                        icon = Icons.Rounded.AutoAwesome,
+                        tint = MaterialTheme.colorScheme.primary,
+                        backgroundColor = ext.violetBg
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        EyebrowText("AI WELLNESS COACH")
+                        Text("Ask AI Coach", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Generate a personalized daily plan or chat about your screen-time habits.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
     }
 }
