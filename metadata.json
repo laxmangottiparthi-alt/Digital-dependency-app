@@ -1,0 +1,6 @@
+{
+  "name": "Digital Dependency",
+  "description": "Smart Digital Usage & Dependency Analyzer using UsageStatsManager, activity analysis, smart feedback, reports, reminders, and Firebase sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

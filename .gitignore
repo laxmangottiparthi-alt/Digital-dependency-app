@@ -1,0 +1,9 @@
+*.iml
+.gradle
+.build-outputs
+build/
+captures/
+.externalNativeBuild
+.cxx
+*-debug.log
+local.properties

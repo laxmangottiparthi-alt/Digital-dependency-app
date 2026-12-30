@@ -1,0 +1,452 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
+import com.example.data.model.CloudState
+import com.example.data.model.ThemeMode
+import com.example.data.remote.FirestoreRepository
+import com.example.ui.auth.performSignOut
+import com.example.ui.components.BalanceCard
+import com.example.ui.screens.ActivityAnalysisScreen
+import com.example.ui.screens.AppUsageScreen
+import com.example.ui.screens.NewDashboardScreen
+import com.example.ui.screens.OnboardingAuthScreen
+import com.example.ui.screens.PermissionSetupDialog
+import com.example.ui.screens.ReportsScreen
+import com.example.ui.screens.SettingsPrivacyScreen
+import com.example.ui.theme.BrandPurple
+import com.example.ui.theme.BrandPurpleGlow
+import com.example.ui.theme.DigitalBalanceTheme
+import com.example.ui.viewmodel.AppDestination
+import com.example.ui.viewmodel.DependencyViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+
+private data class AppNavItem(
+    val destination: AppDestination,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+private val APP_NAV_ITEMS = listOf(
+    AppNavItem(AppDestination.DASHBOARD, "Dashboard", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
+    AppNavItem(AppDestination.APPS, "Apps", Icons.Rounded.Apps, Icons.Outlined.Apps),
+    AppNavItem(AppDestination.ANALYSIS, "Analysis", Icons.Rounded.Analytics, Icons.Outlined.Analytics),
+    AppNavItem(AppDestination.REPORTS, "Reports", Icons.Rounded.Assessment, Icons.Outlined.Assessment),
+    AppNavItem(AppDestination.SETTINGS, "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
+)
+
+@Composable
+fun AppContent() {
+    val auth = remember { Firebase.auth }
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        DigitalBalanceTheme(themeMode = ThemeMode.SYSTEM) {
+            OnboardingAuthScreen(
+                onAuthSuccess = { currentUser = auth.currentUser }
+            )
+        }
+    } else {
+        key(user.uid) {
+            val context = LocalContext.current
+            val repository = remember(user.uid) {
+                FirestoreRepository(context.applicationContext)
+            }
+            val viewModel: DependencyViewModel = viewModel(
+                key = user.uid,
+                factory = DependencyViewModel.Factory(repository, user.uid)
+            )
+            val cloudState by viewModel.uiState.collectAsStateWithLifecycle()
+            val themeMode = (cloudState as? CloudState.Success)?.data?.themeMode ?: ThemeMode.SYSTEM
+
+            DigitalBalanceTheme(themeMode = themeMode) {
+                AuthenticatedAppShell(
+                    viewModel = viewModel,
+                    cloudState = cloudState
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AuthenticatedAppShell(
+    viewModel: DependencyViewModel,
+    cloudState: CloudState<com.example.ui.viewmodel.DependencyUiState>
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember { CredentialManager.create(context) }
+
+    val destination by viewModel.activeDestination.collectAsStateWithLifecycle()
+    val analysisSubTab by viewModel.analysisSubTab.collectAsStateWithLifecycle()
+    val focusState by viewModel.focusState.collectAsStateWithLifecycle()
+    val showPermissionDialog by viewModel.showPermissionDialog.collectAsStateWithLifecycle()
+    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(snackbarMessage) {
+        snackbarMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearSnackbar()
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshUsageAccessAndSync(context)
+    }
+
+    BackHandler(enabled = destination != AppDestination.DASHBOARD) {
+        viewModel.navigateTo(AppDestination.DASHBOARD)
+    }
+
+    val onSignOutAction: () -> Unit = {
+        performSignOut(
+            credentialManager = credentialManager,
+            scope = scope
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 700.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    windowInsets = WindowInsets.statusBars,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+                    ),
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.linearGradient(listOf(BrandPurple, BrandPurpleGlow))
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Diamond,
+                                    contentDescription = stringResource(R.string.app_name),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                if (!useRail && cloudState is CloudState.Success) {
+                    NavigationBar(
+                        windowInsets = WindowInsets.navigationBars,
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        APP_NAV_ITEMS.forEach { item ->
+                            val selected = destination == item.destination
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { viewModel.navigateTo(item.destination) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.label
+                                    )
+                                },
+                                label = { Text(item.label, maxLines = 1) },
+                                modifier = Modifier.testTag("nav_${item.destination.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            when (cloudState) {
+                CloudState.Loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = "Loading your wellness dashboard...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                is CloudState.Error -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BalanceCard(modifier = Modifier.widthIn(max = 460.dp)) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = "Error",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = "Unable to sync your data",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = cloudState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedButton(onClick = onSignOutAction) {
+                                        Text("Sign out")
+                                    }
+                                    Button(onClick = { viewModel.refreshUsageAccessAndSync(context, forceToast = true) }) {
+                                        Text("Retry")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is CloudState.Success -> {
+                    val data = cloudState.data
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        if (useRail) {
+                            NavigationRail(
+                                modifier = Modifier.fillMaxHeight(),
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ) {
+                                Spacer(Modifier.width(4.dp))
+                                APP_NAV_ITEMS.forEach { item ->
+                                    val selected = destination == item.destination
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { viewModel.navigateTo(item.destination) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        },
+                                        label = { Text(item.label, maxLines = 1) },
+                                        modifier = Modifier.testTag("rail_${item.destination.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+
+                        Crossfade(
+                            targetState = destination,
+                            label = "app_screen_crossfade",
+                            modifier = Modifier.weight(1f)
+                        ) { target ->
+                            when (target) {
+                                AppDestination.DASHBOARD -> NewDashboardScreen(
+                                    state = data,
+                                    onRefreshUsage = { viewModel.refreshUsageAccessAndSync(context, forceToast = true) },
+                                    onOpenPermissionSetup = { viewModel.setPermissionDialogVisible(true) },
+                                    onNavigate = viewModel::navigateTo,
+                                    onOpenAnalysis = viewModel::openAnalysis
+                                )
+
+                                AppDestination.APPS -> AppUsageScreen(
+                                    state = data,
+                                    onOpenPermissionSetup = { viewModel.setPermissionDialogVisible(true) },
+                                    onDateRangeSelected = viewModel::setDateRange,
+                                    onUpdateCategory = viewModel::updateAppCategory,
+                                    onAddManualEntry = viewModel::addManualUsage,
+                                    onDeleteEntry = viewModel::deleteUsageEntry
+                                )
+
+                                AppDestination.ANALYSIS -> ActivityAnalysisScreen(
+                                    state = data,
+                                    activeTab = analysisSubTab,
+                                    focusState = focusState,
+                                    onSelectTab = viewModel::setAnalysisSubTab,
+                                    onSaveFeedbackNote = { title, body ->
+                                        viewModel.saveFeedbackNote(title, body)
+                                    },
+                                    onToggleHabit = viewModel::toggleHabit,
+                                    onSelectFocusDuration = viewModel::selectFocusDuration,
+                                    onStartFocus = viewModel::startFocusTimer,
+                                    onPauseFocus = viewModel::pauseFocusTimer,
+                                    onResetFocus = viewModel::resetFocusTimer,
+                                    onSaveAssessment = viewModel::saveAssessment
+                                )
+
+                                AppDestination.REPORTS -> ReportsScreen(
+                                    state = data,
+                                    onDateRangeSelected = viewModel::setDateRange,
+                                    onSaveSnapshot = viewModel::saveCurrentReportSnapshot
+                                )
+
+                                AppDestination.SETTINGS -> SettingsPrivacyScreen(
+                                    state = data,
+                                    onOpenPermissionSetup = { viewModel.setPermissionDialogVisible(true) },
+                                    onUpdateGoalHours = { hours ->
+                                        viewModel.updatePreferences(context = context, dailyGoalHours = hours)
+                                    },
+                                    onUpdateSchedule = { start, end, bed ->
+                                        viewModel.updatePreferences(
+                                            context = context,
+                                            focusStartHour = start,
+                                            focusEndHour = end,
+                                            bedtimeHour = bed
+                                        )
+                                    },
+                                    onUpdateNotifications = { nf, nb, ng, nbed ->
+                                        viewModel.updatePreferences(
+                                            context = context,
+                                            notifyFocus = nf,
+                                            notifyBreaks = nb,
+                                            notifyGoals = ng,
+                                            notifyBedtime = nbed
+                                        )
+                                    },
+                                    onThemeModeChange = { mode ->
+                                        viewModel.updatePreferences(context = context, themeMode = mode)
+                                    },
+                                    onSignOut = onSignOutAction,
+                                    onDeleteAllData = { viewModel.deleteAllCloudData(context) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (showPermissionDialog) {
+                        PermissionSetupDialog(
+                            hasPermission = data.hasUsagePermission,
+                            onDismiss = { viewModel.setPermissionDialogVisible(false) },
+                            onRefreshCheck = {
+                                viewModel.refreshUsageAccessAndSync(context, forceToast = true)
+                                viewModel.setPermissionDialogVisible(false)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

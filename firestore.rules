@@ -1,0 +1,275 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(value) {
+      return value is string && value.size() == 10 && value.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['EDUCATIONAL', 'PRODUCTIVITY', 'SOCIAL_MEDIA', 'ENTERTAINMENT', 'GAMING', 'OTHER'];
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.dailyGoalHours is int && data.dailyGoalHours >= 1 && data.dailyGoalHours <= 16 &&
+        data.focusStartHour is int && data.focusStartHour >= 0 && data.focusStartHour <= 23 &&
+        data.focusEndHour is int && data.focusEndHour >= 0 && data.focusEndHour <= 23 &&
+        data.bedtimeHour is int && data.bedtimeHour >= 18 && data.bedtimeHour <= 23 &&
+        data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        data.notifyFocus is bool &&
+        data.notifyBreaks is bool &&
+        data.notifyGoals is bool &&
+        data.notifyBedtime is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDailyRecord(data) {
+      return isValidDateKey(data.dateKey) &&
+        data.totalMinutes is int && data.totalMinutes >= 0 && data.totalMinutes <= 2880 &&
+        data.appCount is int && data.appCount >= 0 && data.appCount <= 500 &&
+        data.educationalMinutes is int && data.educationalMinutes >= 0 && data.educationalMinutes <= 2880 &&
+        data.productivityMinutes is int && data.productivityMinutes >= 0 && data.productivityMinutes <= 2880 &&
+        data.socialMediaMinutes is int && data.socialMediaMinutes >= 0 && data.socialMediaMinutes <= 2880 &&
+        data.entertainmentMinutes is int && data.entertainmentMinutes >= 0 && data.entertainmentMinutes <= 2880 &&
+        data.gamingMinutes is int && data.gamingMinutes >= 0 && data.gamingMinutes <= 2880 &&
+        data.otherMinutes is int && data.otherMinutes >= 0 && data.otherMinutes <= 2880 &&
+        data.wellnessScore is int && data.wellnessScore >= 0 && data.wellnessScore <= 100 &&
+        data.longSessions is int && data.longSessions >= 0 && data.longSessions <= 200 &&
+        data.rapidReopens is int && data.rapidReopens >= 0 && data.rapidReopens <= 1000 &&
+        data.focusWindowMinutes is int && data.focusWindowMinutes >= 0 && data.focusWindowMinutes <= 1440 &&
+        data.lateNightMinutes is int && data.lateNightMinutes >= 0 && data.lateNightMinutes <= 720 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppUsage(data) {
+      return data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 160 &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80 &&
+        isValidDateKey(data.dateKey) &&
+        data.minutes is int && data.minutes >= 0 && data.minutes <= 1440 &&
+        data.launchCount is int && data.launchCount >= 0 && data.launchCount <= 5000 &&
+        data.longestSessionMinutes is int && data.longestSessionMinutes >= 0 && data.longestSessionMinutes <= 1440 &&
+        isValidCategory(data.category) &&
+        data.manual is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCategoryOverride(data) {
+      return data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 160 &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80 &&
+        isValidCategory(data.category) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFeedbackItem(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.feedbackType in ['BREAK', 'FOCUS', 'BEDTIME', 'POSITIVE', 'BALANCE', 'USER_NOTE'] &&
+        isValidDateKey(data.dateKey) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidWeeklyReport(data) {
+      return isValidDateKey(data.startDate) &&
+        isValidDateKey(data.endDate) &&
+        data.totalMinutes is int && data.totalMinutes >= 0 && data.totalMinutes <= 200000 &&
+        data.dailyAverageMinutes is int && data.dailyAverageMinutes >= 0 && data.dailyAverageMinutes <= 2880 &&
+        data.topAppName is string && data.topAppName.size() >= 1 && data.topAppName.size() <= 80 &&
+        data.topCategory is string && data.topCategory.size() >= 1 && data.topCategory.size() <= 40 &&
+        data.wellnessScore is int && data.wellnessScore >= 0 && data.wellnessScore <= 100 &&
+        data.trendPercent is int && data.trendPercent >= -100 && data.trendPercent <= 1000 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidHabitLog(data) {
+      return isValidDateKey(data.dateKey) &&
+        data.completedIndices is list &&
+        data.completedIndices.size() <= 10 &&
+        (data.completedIndices.size() == 0 || data.completedIndices[0] is int) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAssessment(data) {
+      return data.score is int && data.score >= 0 && data.score <= 45 &&
+        data.level in ['Low', 'Moderate', 'High'] &&
+        isValidDateKey(data.dateKey) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- User Root & Subcollections ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'dailyGoalHours', 'focusStartHour', 'focusEndHour', 'bedtimeHour', 'themeMode', 'notifyFocus', 'notifyBreaks', 'notifyGoals', 'notifyBedtime', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'dailyGoalHours', 'focusStartHour', 'focusEndHour', 'bedtimeHour', 'themeMode', 'notifyFocus', 'notifyBreaks', 'notifyGoals', 'notifyBedtime', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dailyGoalHours', 'focusStartHour', 'focusEndHour', 'bedtimeHour', 'themeMode', 'notifyFocus', 'notifyBreaks', 'notifyGoals', 'notifyBedtime', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Daily screen-time records
+      match /dailyRecords/{dateKey} {
+        allow get: if isOwner(userId) && isValidDateKey(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidDateKey(dateKey) &&
+          incoming().dateKey == dateKey &&
+          incoming().keys().hasAll(['dateKey', 'totalMinutes', 'appCount', 'educationalMinutes', 'productivityMinutes', 'socialMediaMinutes', 'entertainmentMinutes', 'gamingMinutes', 'otherMinutes', 'wellnessScore', 'longSessions', 'rapidReopens', 'focusWindowMinutes', 'lateNightMinutes', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['dateKey', 'totalMinutes', 'appCount', 'educationalMinutes', 'productivityMinutes', 'socialMediaMinutes', 'entertainmentMinutes', 'gamingMinutes', 'otherMinutes', 'wellnessScore', 'longSessions', 'rapidReopens', 'focusWindowMinutes', 'lateNightMinutes', 'createdAt', 'updatedAt']) &&
+          isValidDailyRecord(incoming());
+
+        allow update: if isOwner(userId) && isValidDateKey(dateKey) &&
+          isValidDailyRecord(incoming()) &&
+          incoming().dateKey == existing().dateKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalMinutes', 'appCount', 'educationalMinutes', 'productivityMinutes', 'socialMediaMinutes', 'entertainmentMinutes', 'gamingMinutes', 'otherMinutes', 'wellnessScore', 'longSessions', 'rapidReopens', 'focusWindowMinutes', 'lateNightMinutes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidDateKey(dateKey);
+      }
+
+      // Per-app usage records & manual entries
+      match /appUsage/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(entryId) &&
+          incoming().keys().hasAll(['packageName', 'appName', 'dateKey', 'minutes', 'launchCount', 'longestSessionMinutes', 'category', 'manual', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['packageName', 'appName', 'dateKey', 'minutes', 'launchCount', 'longestSessionMinutes', 'category', 'manual', 'createdAt', 'updatedAt']) &&
+          isValidAppUsage(incoming());
+
+        allow update: if isOwner(userId) && isValidId(entryId) &&
+          isValidAppUsage(incoming()) &&
+          incoming().packageName == existing().packageName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'dateKey', 'minutes', 'launchCount', 'longestSessionMinutes', 'category', 'manual', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      // Manual app category overrides
+      match /appCategories/{categoryId} {
+        allow get: if isOwner(userId) && isValidId(categoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(categoryId) &&
+          incoming().keys().hasAll(['packageName', 'appName', 'category', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['packageName', 'appName', 'category', 'createdAt', 'updatedAt']) &&
+          isValidCategoryOverride(incoming());
+
+        allow update: if isOwner(userId) && isValidId(categoryId) &&
+          isValidCategoryOverride(incoming()) &&
+          incoming().packageName == existing().packageName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'category', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(categoryId);
+      }
+
+      // Personalized feedback and saved notes
+      match /feedbackItems/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          incoming().keys().hasAll(['title', 'body', 'feedbackType', 'dateKey', 'createdAt']) &&
+          incoming().keys().hasOnly(['title', 'body', 'feedbackType', 'dateKey', 'createdAt']) &&
+          isValidFeedbackItem(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Saved weekly/date-range reports
+      match /weeklyReports/{reportId} {
+        allow get: if isOwner(userId) && isValidId(reportId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(reportId) &&
+          incoming().keys().hasAll(['startDate', 'endDate', 'totalMinutes', 'dailyAverageMinutes', 'topAppName', 'topCategory', 'wellnessScore', 'trendPercent', 'createdAt']) &&
+          incoming().keys().hasOnly(['startDate', 'endDate', 'totalMinutes', 'dailyAverageMinutes', 'topAppName', 'topCategory', 'wellnessScore', 'trendPercent', 'createdAt']) &&
+          isValidWeeklyReport(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(reportId);
+      }
+
+      // Daily habit completions
+      match /habits/{dateKey} {
+        allow get: if isOwner(userId) && isValidDateKey(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidDateKey(dateKey) &&
+          incoming().dateKey == dateKey &&
+          incoming().keys().hasAll(['dateKey', 'completedIndices', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['dateKey', 'completedIndices', 'createdAt', 'updatedAt']) &&
+          isValidHabitLog(incoming());
+
+        allow update: if isOwner(userId) && isValidDateKey(dateKey) &&
+          isValidHabitLog(incoming()) &&
+          incoming().dateKey == existing().dateKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['completedIndices', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidDateKey(dateKey);
+      }
+
+      // Assessment results
+      match /assessments/{assessmentId} {
+        allow get: if isOwner(userId) && isValidId(assessmentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(assessmentId) &&
+          incoming().keys().hasAll(['score', 'level', 'dateKey', 'createdAt']) &&
+          incoming().keys().hasOnly(['score', 'level', 'dateKey', 'createdAt']) &&
+          isValidAssessment(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(assessmentId);
+      }
+    }
+  }
+}

@@ -1,0 +1,167 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences and notification/focus settings scoped to the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching path owner." },
+        "dailyGoalHours": { "type": "integer", "description": "Daily screen-time goal in hours (1-16)." },
+        "focusStartHour": { "type": "integer", "description": "Study/focus window start hour (0-23)." },
+        "focusEndHour": { "type": "integer", "description": "Study/focus window end hour (0-23)." },
+        "bedtimeHour": { "type": "integer", "description": "Evening bedtime reminder hour (18-23)." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "notifyFocus": { "type": "boolean" },
+        "notifyBreaks": { "type": "boolean" },
+        "notifyGoals": { "type": "boolean" },
+        "notifyBedtime": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "dailyGoalHours", "focusStartHour", "focusEndHour", "bedtimeHour", "themeMode", "notifyFocus", "notifyBreaks", "notifyGoals", "notifyBedtime", "createdAt", "updatedAt"]
+    },
+    "DailyRecord": {
+      "title": "DailyRecord",
+      "description": "Aggregated daily screen-time summary and activity pattern metrics.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "ISO date YYYY-MM-DD." },
+        "totalMinutes": { "type": "integer" },
+        "appCount": { "type": "integer" },
+        "educationalMinutes": { "type": "integer" },
+        "productivityMinutes": { "type": "integer" },
+        "socialMediaMinutes": { "type": "integer" },
+        "entertainmentMinutes": { "type": "integer" },
+        "gamingMinutes": { "type": "integer" },
+        "otherMinutes": { "type": "integer" },
+        "wellnessScore": { "type": "integer" },
+        "longSessions": { "type": "integer" },
+        "rapidReopens": { "type": "integer" },
+        "focusWindowMinutes": { "type": "integer" },
+        "lateNightMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "totalMinutes", "appCount", "educationalMinutes", "productivityMinutes", "socialMediaMinutes", "entertainmentMinutes", "gamingMinutes", "otherMinutes", "wellnessScore", "longSessions", "rapidReopens", "focusWindowMinutes", "lateNightMinutes", "createdAt", "updatedAt"]
+    },
+    "AppUsageRecord": {
+      "title": "AppUsageRecord",
+      "description": "Individual app usage summary for a day, collected from UsageStatsManager or entered manually.",
+      "type": "object",
+      "properties": {
+        "packageName": { "type": "string" },
+        "appName": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "minutes": { "type": "integer" },
+        "launchCount": { "type": "integer" },
+        "longestSessionMinutes": { "type": "integer" },
+        "category": { "type": "string", "enum": ["EDUCATIONAL", "PRODUCTIVITY", "SOCIAL_MEDIA", "ENTERTAINMENT", "GAMING", "OTHER"] },
+        "manual": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["packageName", "appName", "dateKey", "minutes", "launchCount", "longestSessionMinutes", "category", "manual", "createdAt", "updatedAt"]
+    },
+    "AppCategoryOverride": {
+      "title": "AppCategoryOverride",
+      "description": "User-corrected category classification for a specific app package.",
+      "type": "object",
+      "properties": {
+        "packageName": { "type": "string" },
+        "appName": { "type": "string" },
+        "category": { "type": "string", "enum": ["EDUCATIONAL", "PRODUCTIVITY", "SOCIAL_MEDIA", "ENTERTAINMENT", "GAMING", "OTHER"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["packageName", "appName", "category", "createdAt", "updatedAt"]
+    },
+    "FeedbackItem": {
+      "title": "FeedbackItem",
+      "description": "Personalized constructive suggestion generated from usage data or saved user note.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "feedbackType": { "type": "string", "enum": ["BREAK", "FOCUS", "BEDTIME", "POSITIVE", "BALANCE", "USER_NOTE"] },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "feedbackType", "dateKey", "createdAt"]
+    },
+    "WeeklyReportSnapshot": {
+      "title": "WeeklyReportSnapshot",
+      "description": "Saved report snapshot for a chosen date range.",
+      "type": "object",
+      "properties": {
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "totalMinutes": { "type": "integer" },
+        "dailyAverageMinutes": { "type": "integer" },
+        "topAppName": { "type": "string" },
+        "topCategory": { "type": "string" },
+        "wellnessScore": { "type": "integer" },
+        "trendPercent": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["startDate", "endDate", "totalMinutes", "dailyAverageMinutes", "topAppName", "topCategory", "wellnessScore", "trendPercent", "createdAt"]
+    },
+    "HabitLog": {
+      "title": "HabitLog",
+      "description": "Completed daily habit indices for a date.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string" },
+        "completedIndices": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "completedIndices", "createdAt", "updatedAt"]
+    },
+    "AssessmentRecord": {
+      "title": "AssessmentRecord",
+      "description": "Saved self-assessment quiz score (awareness indicator only).",
+      "type": "object",
+      "properties": {
+        "score": { "type": "integer" },
+        "level": { "type": "string", "enum": ["Low", "Moderate", "High"] },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["score", "level", "dateKey", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user preferences and reminder settings."
+    },
+    "/users/{userId}/dailyRecords/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyRecord" },
+      "description": "Daily screen-time and pattern metrics."
+    },
+    "/users/{userId}/appUsage/{entryId}": {
+      "schema": { "$ref": "#/entities/AppUsageRecord" },
+      "description": "Individual app usage summaries and manual entries."
+    },
+    "/users/{userId}/appCategories/{categoryId}": {
+      "schema": { "$ref": "#/entities/AppCategoryOverride" },
+      "description": "Manual app category overrides."
+    },
+    "/users/{userId}/feedbackItems/{itemId}": {
+      "schema": { "$ref": "#/entities/FeedbackItem" },
+      "description": "Saved personalized feedback and user notes."
+    },
+    "/users/{userId}/weeklyReports/{reportId}": {
+      "schema": { "$ref": "#/entities/WeeklyReportSnapshot" },
+      "description": "Saved weekly and date-range report snapshots."
+    },
+    "/users/{userId}/habits/{dateKey}": {
+      "schema": { "$ref": "#/entities/HabitLog" },
+      "description": "Daily digital-wellness habit checklist records."
+    },
+    "/users/{userId}/assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/AssessmentRecord" },
+      "description": "Digital dependency self-assessment scores."
+    }
+  }
+}

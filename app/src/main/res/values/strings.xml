@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Digital Dependency</string>
+    <string name="app_subtitle">Smart Digital Usage &amp; Dependency Analyzer</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_tracker">Tracker</string>
+    <string name="nav_analyze">Analyze</string>
+    <string name="nav_wellness">Wellness</string>
+
+    <!-- Common -->
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="delete">Remove</string>
+    <string name="save">Save</string>
+    <string name="reset">Reset</string>
+
+    <!-- Home -->
+    <string name="home_eyebrow">SMART DIGITAL USAGE &amp; DEPENDENCY ANALYZER</string>
+    <string name="home_title">Make technology work for you.</string>
+    <string name="home_subtitle">Understand your digital habits, identify where your time goes, and build a healthier balance between learning, work and entertainment.</string>
+    <string name="home_cta_dashboard">Explore dashboard</string>
+    <string name="home_cta_track">Add usage</string>
+    <string name="home_device_note">Your progress stays on this device</string>
+    <string name="home_section_eyebrow">YOUR DIGITAL WELL-BEING</string>
+    <string name="home_section_title">Awareness is the first step.</string>
+    <string name="home_section_desc">Screen time is only one part of the story. The purpose behind each session matters too.</string>
+    <string name="home_cta_band_eyebrow">START WITH ONE DAY</string>
+    <string name="home_cta_band_title">Your time. Your choices. Your balance.</string>
+    <string name="home_cta_band_desc">Add a few activities to see your dashboard and analysis come alive.</string>
+    <string name="home_start_tracking">Start tracking</string>
+    <string name="home_quick_tools">Explore more tools</string>
+    <string name="hero_banner_desc">Abstract illustration representing digital balance</string>
+    <string name="focus_illustration_desc">Calm illustration representing mindful focus</string>
+
+    <!-- Dashboard -->
+    <string name="dash_eyebrow">DIGITAL BALANCE / DASHBOARD</string>
+    <string name="dash_title">Dashboard</string>
+    <string name="dash_subtitle">A clear view of the digital activity you have recorded.</string>
+    <string name="dash_total_label">Total recorded today</string>
+    <string name="dash_total_sub">From entries saved on this device</string>
+    <string name="dash_sessions_label">Sessions recorded</string>
+    <string name="dash_sessions_sub">Usage entries today</string>
+    <string name="dash_category_label">Most-used category</string>
+    <string name="dash_category_sub">Based on today\'s entries</string>
+    <string name="dash_indicator_label">Dependency indicator</string>
+    <string name="dash_indicator_sub">Awareness indicator, not a diagnosis</string>
+    <string name="dash_breakdown_eyebrow">CATEGORY BREAKDOWN</string>
+    <string name="dash_breakdown_title">Where your time goes</string>
+    <string name="dash_view_reports">View reports</string>
+    <string name="dash_reminder_eyebrow">A HELPFUL REMINDER</string>
+    <string name="dash_reminder_empty">Start by recording your first activity.</string>
+    <string name="dash_reminder_active">Notice which activities take the largest share of your day.</string>
+    <string name="dash_reminder_desc">Use the purpose category to understand the quality of your digital time, not just the total duration.</string>
+
+    <!-- Tracker -->
+    <string name="tracker_eyebrow">DIGITAL BALANCE / USAGE TRACKER</string>
+    <string name="tracker_title">Usage tracker</string>
+    <string name="tracker_subtitle">Record an activity and the reason you used the app or device.</string>
+    <string name="tracker_form_eyebrow">NEW USAGE ENTRY</string>
+    <string name="tracker_form_title">Add an activity</string>
+    <string name="tracker_field_app">Application or activity</string>
+    <string name="tracker_field_app_hint">e.g. YouTube, Browser, Study</string>
+    <string name="tracker_field_duration">Duration (minutes)</string>
+    <string name="tracker_field_duration_hint">e.g. 35</string>
+    <string name="tracker_field_purpose">Purpose</string>
+    <string name="tracker_field_date">Date</string>
+    <string name="tracker_submit">Save activity</string>
+    <string name="tracker_saved_msg">Activity saved on this device.</string>
+    <string name="tracker_invalid_msg">Please enter a valid activity, duration (1–1440 min) and date.</string>
+    <string name="tracker_goal_label">Daily screen-time goal</string>
+    <string name="tracker_manual_note_title">Manual tracking</string>
+    <string name="tracker_manual_note_body">This tracker records the activities you enter directly so you stay fully in control of your data.</string>
+    <string name="tracker_recent_title">Your entries</string>
+    <string name="tracker_clear_all">Clear all entries</string>
+    <string name="tracker_clear_confirm_title">Clear all usage entries?</string>
+    <string name="tracker_clear_confirm_body">This will permanently remove all recorded usage entries saved on this device.</string>
+    <string name="tracker_empty">No activities yet. Add your first entry above.</string>
+
+    <!-- Analyzer -->
+    <string name="analyze_tab_indicator">Indicator</string>
+    <string name="analyze_tab_reports">Reports</string>
+    <string name="analyze_tab_purpose">Purpose</string>
+    <string name="analyze_tab_quiz">Quiz</string>
+    <string name="analyzer_title">Dependency analyzer</string>
+    <string name="analyzer_subtitle">A simple awareness indicator based on the entries you record.</string>
+    <string name="analyzer_score_eyebrow">YOUR CURRENT INDICATOR</string>
+    <string name="analyzer_disclaimer">This is an educational estimate, not a medical or psychological diagnosis.</string>
+    <string name="analyzer_signals_eyebrow">WHAT THE SYSTEM CHECKS</string>
+    <string name="analyzer_signals_title">Usage pattern signals</string>
+    <string name="analyzer_next_step">NEXT STEP</string>
+
+    <!-- Reports -->
+    <string name="reports_title">Usage reports</string>
+    <string name="reports_subtitle">Review your recorded activity across the last seven days.</string>
+    <string name="reports_last_7">Last 7 days</string>
+    <string name="reports_daily_avg">Daily average</string>
+    <string name="reports_entries">Entries</string>
+    <string name="reports_chart_title">Daily usage</string>
+    <string name="reports_purpose_title">Purpose distribution</string>
+    <string name="reports_device_note">Reports include only data entered on this device.</string>
+
+    <!-- Purpose -->
+    <string name="purpose_title">Purpose analysis</string>
+    <string name="purpose_subtitle">Look beyond duration and understand why you spend time online.</string>
+    <string name="purpose_summary_title">Category summary</string>
+    <string name="purpose_summary_note">Categories are based on the purpose you select when adding an entry.</string>
+
+    <!-- Assessment -->
+    <string name="assessment_title">Digital dependency assessment</string>
+    <string name="assessment_disclaimer">This is an awareness tool, not a clinical diagnosis.</string>
+    <string name="assessment_submit">See my result</string>
+    <string name="assessment_retake">Clear answers</string>
+
+    <!-- Wellness -->
+    <string name="wellness_tab_habits">Habits</string>
+    <string name="wellness_tab_focus">Focus</string>
+    <string name="wellness_tab_tips">Tips</string>
+    <string name="wellness_tab_more">More</string>
+    <string name="habits_title">Daily habit tracker</string>
+    <string name="habits_subtitle">Goals reset each day.</string>
+    <string name="focus_title">Focus mode</string>
+    <string name="focus_start">Start</string>
+    <string name="focus_pause">Pause</string>
+    <string name="focus_reset">Reset</string>
+    <string name="focus_ready">Put your phone in another room, then press Start.</string>
+    <string name="tips_title">Feedback &amp; tips</string>
+    <string name="tips_subtitle">Small, realistic ideas based on your recorded activity.</string>
+    <string name="tips_personalized_title">Suggestions for your routine</string>
+    <string name="tips_awareness_title">Tips and awareness</string>
+
+    <!-- More / About / Contact -->
+    <string name="about_title">About the project</string>
+    <string name="about_subtitle">Digital Dependency – Smart Digital Usage &amp; Dependency Analyzer.</string>
+    <string name="contact_title">Send feedback</string>
+    <string name="contact_subtitle">Saved locally on this device — no server required.</string>
+    <string name="contact_name">Name</string>
+    <string name="contact_email">Email</string>
+    <string name="contact_message">Message (at least 10 characters)</string>
+    <string name="contact_submit">Save feedback</string>
+    <string name="contact_saved">Feedback saved on this device.</string>
+    <string name="theme_toggle">Appearance</string>
+    <string name="reset_all_data">Reset all data</string>
+    <string name="reset_confirm_title">Reset all saved data?</string>
+    <string name="reset_confirm_body">This will clear usage entries, daily habits, assessment results, and saved feedback on this device.</string>
+</resources>
