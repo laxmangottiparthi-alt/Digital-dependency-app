@@ -28,6 +28,8 @@ import com.example.data.model.WeeklyReportSnapshot
 import com.example.data.remote.FirestoreRepository
 import com.example.domain.BalanceAnalytics
 import com.example.domain.DependencyAnalyzer
+import com.example.focus.FocusCompleteReceiver
+import com.example.focus.FocusLockManager
 import com.example.notifications.ReminderScheduler
 import com.example.usage.UsageStatsCollector
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -54,6 +56,12 @@ data class FocusTimerState(
     val selectedMinutes: Int = 25,
     val remainingSeconds: Int = 25 * 60,
     val isRunning: Boolean = false,
+    val isLocked: Boolean = false,
+    val isCompleted: Boolean = false,
+    val autoLockEnabled: Boolean = true,
+    val isDeviceAdminEnabled: Boolean = false,
+    val isDeviceSecure: Boolean = false,
+    val lockedEndMillis: Long = 0L,
     val message: String = "Put your phone in another room, then press Start."
 ) {
     val progress: Float
@@ -789,31 +797,148 @@ class DependencyViewModel(
         }
     }
 
-    // Pomodoro Focus Timer
+    // Pomodoro Focus Timer + optional device screen lock
+    fun refreshFocusLockStatus(context: Context) {
+        val adminActive = FocusLockManager.isDeviceAdminActive(context)
+        val secure = FocusLockManager.isDeviceSecure(context)
+        val autoLock = FocusLockManager.isAutoLockEnabled(context)
+        val completedWhileLocked = FocusLockManager.consumeCompletedFlag(context)
+        val persisted = FocusLockManager.loadActiveSession(context)
+        val now = System.currentTimeMillis()
+
+        when {
+            persisted != null && persisted.endMillis > now -> {
+                val leftSec = max(1, kotlin.math.round((persisted.endMillis - now) / 1000.0).toInt())
+                timerEndMillis = persisted.endMillis
+                _focusState.value = _focusState.value.copy(
+                    selectedMinutes = persisted.selectedMinutes,
+                    remainingSeconds = leftSec,
+                    isRunning = true,
+                    isLocked = persisted.lockActive,
+                    isCompleted = false,
+                    autoLockEnabled = autoLock,
+                    isDeviceAdminEnabled = adminActive,
+                    isDeviceSecure = secure,
+                    lockedEndMillis = persisted.endMillis,
+                    message = "Focus lock active until ${UsageStatsCollector.formatTimeOfDay(persisted.endMillis)}."
+                )
+                startCountdownLoop(context)
+            }
+
+            (persisted != null && persisted.endMillis <= now) || completedWhileLocked -> {
+                stopTimer()
+                FocusLockManager.clearActiveSession(context)
+                val mins = persisted?.selectedMinutes ?: _focusState.value.selectedMinutes
+                _focusState.value = _focusState.value.copy(
+                    selectedMinutes = mins,
+                    remainingSeconds = 0,
+                    isRunning = false,
+                    isLocked = false,
+                    isCompleted = true,
+                    autoLockEnabled = autoLock,
+                    isDeviceAdminEnabled = adminActive,
+                    isDeviceSecure = secure,
+                    lockedEndMillis = 0L,
+                    message = "Session complete. Welcome back — take a short break!"
+                )
+            }
+
+            else -> {
+                _focusState.value = _focusState.value.copy(
+                    autoLockEnabled = autoLock,
+                    isDeviceAdminEnabled = adminActive,
+                    isDeviceSecure = secure
+                )
+            }
+        }
+    }
+
+    fun setAutoLockEnabled(context: Context, enabled: Boolean) {
+        FocusLockManager.setAutoLockEnabled(context, enabled)
+        _focusState.value = _focusState.value.copy(
+            autoLockEnabled = enabled,
+            isDeviceAdminEnabled = FocusLockManager.isDeviceAdminActive(context),
+            isDeviceSecure = FocusLockManager.isDeviceSecure(context)
+        )
+        _snackbarMessage.value = if (enabled) {
+            "Focus screen lock enabled for new sessions."
+        } else {
+            "Auto-lock turned off. Focus timer will run without locking."
+        }
+    }
+
     fun selectFocusDuration(minutes: Int) {
         stopTimer()
+        val cur = _focusState.value
         _focusState.value = FocusTimerState(
             selectedMinutes = minutes,
             remainingSeconds = minutes * 60,
             isRunning = false,
+            isLocked = false,
+            isCompleted = false,
+            autoLockEnabled = cur.autoLockEnabled,
+            isDeviceAdminEnabled = cur.isDeviceAdminEnabled,
+            isDeviceSecure = cur.isDeviceSecure,
+            lockedEndMillis = 0L,
             message = "Ready when you are."
         )
     }
 
-    fun startFocusTimer() {
+    fun startFocusTimer(context: Context) {
         val current = _focusState.value
         if (current.isRunning || current.remainingSeconds <= 0) return
-        timerEndMillis = System.currentTimeMillis() + current.remainingSeconds * 1000L
+
+        val appCtx = context.applicationContext
+        val endMillis = System.currentTimeMillis() + current.remainingSeconds * 1000L
+        timerEndMillis = endMillis
+        val autoLock = FocusLockManager.isAutoLockEnabled(appCtx)
+        val adminActive = FocusLockManager.isDeviceAdminActive(appCtx)
+        val secure = FocusLockManager.isDeviceSecure(appCtx)
         val cheer = BalanceAnalytics.FOCUS_CHEERS.random()
-        _focusState.value = current.copy(isRunning = true, message = cheer)
+
+        // Always activate the in-app credential lock when auto-lock is enabled so returning early requires screen lock.
+        val shouldLock = autoLock
+        FocusLockManager.saveActiveSession(appCtx, endMillis, current.selectedMinutes, shouldLock)
+        FocusLockManager.scheduleFocusCompleteAlarm(appCtx, endMillis, current.selectedMinutes)
+
+        _focusState.value = current.copy(
+            isRunning = true,
+            isLocked = shouldLock,
+            isCompleted = false,
+            autoLockEnabled = autoLock,
+            isDeviceAdminEnabled = adminActive,
+            isDeviceSecure = secure,
+            lockedEndMillis = endMillis,
+            message = cheer
+        )
+        startCountdownLoop(appCtx)
+
+        if (shouldLock && adminActive) {
+            val locked = FocusLockManager.lockScreenNow(appCtx)
+            if (!locked) {
+                _snackbarMessage.value = "Focus lock started. Enable Device Lock in Android Settings to lock the screen automatically."
+            }
+        } else if (shouldLock) {
+            _snackbarMessage.value = "Focus lock active. Enable Device Lock permission to turn off the screen automatically."
+        }
+    }
+
+    private fun startCountdownLoop(appCtx: Context) {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (true) {
                 val leftSec = max(0, kotlin.math.round((timerEndMillis - System.currentTimeMillis()) / 1000.0).toInt())
                 if (leftSec <= 0) {
+                    val mins = _focusState.value.selectedMinutes
+                    FocusLockManager.clearActiveSession(appCtx)
+                    FocusLockManager.cancelFocusCompleteAlarm(appCtx)
+                    FocusCompleteReceiver.showCompletionNotification(appCtx, mins)
                     _focusState.value = _focusState.value.copy(
                         remainingSeconds = 0,
                         isRunning = false,
+                        isLocked = false,
+                        isCompleted = true,
+                        lockedEndMillis = 0L,
                         message = "Session complete. Take a short break!"
                     )
                     break
@@ -824,16 +949,53 @@ class DependencyViewModel(
         }
     }
 
-    fun pauseFocusTimer() {
-        if (!_focusState.value.isRunning) return
+    fun unlockFocusWithConfirmation(context: Context) {
         stopTimer()
-        _focusState.value = _focusState.value.copy(isRunning = false, message = "Paused. Press Start to continue.")
+        val appCtx = context.applicationContext
+        FocusLockManager.cancelFocusCompleteAlarm(appCtx)
+        FocusLockManager.clearActiveSession(appCtx)
+        _focusState.value = _focusState.value.copy(
+            isRunning = false,
+            isLocked = false,
+            lockedEndMillis = 0L,
+            message = "Unlocked with screen lock. Press Start to resume anytime."
+        )
+        _snackbarMessage.value = "Focus session unlocked."
     }
 
-    fun resetFocusTimer() {
+    fun pauseFocusTimer(context: Context) {
+        if (!_focusState.value.isRunning) return
         stopTimer()
-        val mins = _focusState.value.selectedMinutes
-        _focusState.value = FocusTimerState(mins, mins * 60, false, "Ready when you are.")
+        val appCtx = context.applicationContext
+        FocusLockManager.cancelFocusCompleteAlarm(appCtx)
+        FocusLockManager.clearActiveSession(appCtx)
+        _focusState.value = _focusState.value.copy(
+            isRunning = false,
+            isLocked = false,
+            lockedEndMillis = 0L,
+            message = "Paused. Press Start to continue."
+        )
+    }
+
+    fun resetFocusTimer(context: Context) {
+        stopTimer()
+        val appCtx = context.applicationContext
+        FocusLockManager.cancelFocusCompleteAlarm(appCtx)
+        FocusLockManager.clearActiveSession(appCtx)
+        val cur = _focusState.value
+        val mins = cur.selectedMinutes
+        _focusState.value = FocusTimerState(
+            selectedMinutes = mins,
+            remainingSeconds = mins * 60,
+            isRunning = false,
+            isLocked = false,
+            isCompleted = false,
+            autoLockEnabled = cur.autoLockEnabled,
+            isDeviceAdminEnabled = cur.isDeviceAdminEnabled,
+            isDeviceSecure = cur.isDeviceSecure,
+            lockedEndMillis = 0L,
+            message = "Ready when you are."
+        )
     }
 
     private fun stopTimer() {

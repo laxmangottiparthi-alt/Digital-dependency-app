@@ -8,6 +8,8 @@
         tools:ignore="ProtectedPermissions" />
     <!-- Optional reminder notifications (runtime prompt on Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Brief CPU wake when delivering Focus Session completion alert -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Package visibility to resolve friendly names of launcher apps in usage stats -->
     <queries>
@@ -38,6 +40,24 @@
         <receiver
             android:name=".notifications.ReminderReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".focus.FocusCompleteReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".focus.FocusDeviceAdminReceiver"
+            android:description="@string/device_admin_description"
+            android:exported="true"
+            android:label="@string/device_admin_label"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/focus_device_admin" />
+            <intent-filter>
+                <action android:name="android.app.device_admin.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

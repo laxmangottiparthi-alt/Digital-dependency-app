@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
@@ -27,6 +29,8 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -42,9 +46,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import com.example.focus.FocusLockManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -91,6 +98,8 @@ fun ActivityAnalysisScreen(
     onStartFocus: () -> Unit,
     onPauseFocus: () -> Unit,
     onResetFocus: () -> Unit,
+    onToggleAutoLock: (Boolean) -> Unit,
+    onRefreshFocusLockStatus: () -> Unit,
     onSaveAssessment: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -119,7 +128,9 @@ fun ActivityAnalysisScreen(
                 onSelectDuration = onSelectFocusDuration,
                 onStart = onStartFocus,
                 onPause = onPauseFocus,
-                onReset = onResetFocus
+                onReset = onResetFocus,
+                onToggleAutoLock = onToggleAutoLock,
+                onRefreshLockStatus = onRefreshFocusLockStatus
             )
             AnalysisSubTab.QUIZ -> AssessmentSection(state, onSaveAssessment)
         }
@@ -512,8 +523,18 @@ private fun FocusTimerSection(
     onSelectDuration: (Int) -> Unit,
     onStart: () -> Unit,
     onPause: () -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onToggleAutoLock: (Boolean) -> Unit,
+    onRefreshLockStatus: () -> Unit
 ) {
+    val context = LocalContext.current
+    val ext = BalanceTheme.extended
+    val deviceAdminLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        onRefreshLockStatus()
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
@@ -524,7 +545,7 @@ private fun FocusTimerSection(
             PageHeader(
                 eyebrow = "MINDFUL FOCUS",
                 title = "Focus session",
-                subtitle = "Step away from distracting apps with a calm timed session.",
+                subtitle = "Step away from distracting apps — lock your phone automatically and require your screen lock to open early.",
                 modifier = Modifier.widthIn(max = 680.dp)
             )
         }
@@ -549,7 +570,12 @@ private fun FocusTimerSection(
                     ScoreRing(
                         progress = focusState.progress,
                         centerValue = BalanceAnalytics.formatTimer(focusState.remainingSeconds),
-                        centerLabel = if (focusState.isRunning) "Focusing" else "Ready",
+                        centerLabel = when {
+                            focusState.isCompleted -> "Done"
+                            focusState.isRunning -> "Focusing"
+                            else -> "Ready"
+                        },
+                        ringColor = if (focusState.isCompleted) ext.productiveColor else MaterialTheme.colorScheme.primary,
                         size = 190.dp,
                         strokeWidth = 14.dp
                     )
@@ -583,9 +609,12 @@ private fun FocusTimerSection(
                                 onClick = onStart,
                                 modifier = Modifier.testTag("focus_start_button")
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                Icon(
+                                    imageVector = if (focusState.autoLockEnabled) Icons.Rounded.Lock else Icons.Rounded.PlayArrow,
+                                    contentDescription = null
+                                )
                                 Spacer(Modifier.size(6.dp))
-                                Text("Start")
+                                Text(if (focusState.autoLockEnabled) "Start & lock" else "Start")
                             }
                         }
                         OutlinedButton(
@@ -595,6 +624,82 @@ private fun FocusTimerSection(
                             Icon(Icons.Rounded.Refresh, contentDescription = null)
                             Spacer(Modifier.size(6.dp))
                             Text("Reset")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-lock & device screen-lock guard card
+        item {
+            BalanceCard(
+                modifier = Modifier.widthIn(max = 680.dp),
+                containerColor = ext.softPanelBg,
+                borderColor = ext.softPanelBorder
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        EyebrowText("SCREEN LOCK PROTECTION")
+                        Text(
+                            text = "Auto-lock during Focus",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Locks the phone when you start and requires your screen lock to open early. Lifts automatically when time is over.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = focusState.autoLockEnabled,
+                        onCheckedChange = onToggleAutoLock,
+                        modifier = Modifier.testTag("focus_auto_lock_switch")
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (focusState.isDeviceAdminEnabled) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = null,
+                            tint = if (focusState.isDeviceAdminEnabled) ext.productiveColor else MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = if (focusState.isDeviceAdminEnabled) {
+                                "Device lock permission active"
+                            } else {
+                                "Enable Device Lock to turn off the screen immediately on Start"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (focusState.isDeviceAdminEnabled) ext.productiveColor else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!focusState.isDeviceAdminEnabled) {
+                        TextButton(
+                            onClick = {
+                                deviceAdminLauncher.launch(FocusLockManager.createEnableDeviceAdminIntent(context))
+                            },
+                            modifier = Modifier.testTag("focus_enable_device_lock_button")
+                        ) {
+                            Text("Enable")
                         }
                     }
                 }

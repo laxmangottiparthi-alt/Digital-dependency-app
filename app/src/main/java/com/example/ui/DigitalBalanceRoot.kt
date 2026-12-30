@@ -83,6 +83,7 @@ import com.example.ui.auth.performSignOut
 import com.example.ui.components.BalanceCard
 import com.example.ui.screens.ActivityAnalysisScreen
 import com.example.ui.screens.AppUsageScreen
+import com.example.ui.screens.FocusLockOverlay
 import com.example.ui.screens.NewDashboardScreen
 import com.example.ui.screens.OnboardingAuthScreen
 import com.example.ui.screens.PermissionSetupDialog
@@ -184,9 +185,10 @@ private fun AuthenticatedAppShell(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshUsageAccessAndSync(context)
+        viewModel.refreshFocusLockStatus(context)
     }
 
-    BackHandler(enabled = destination != AppDestination.DASHBOARD) {
+    BackHandler(enabled = destination != AppDestination.DASHBOARD && !focusState.isLocked) {
         viewModel.navigateTo(AppDestination.DASHBOARD)
     }
 
@@ -394,9 +396,11 @@ private fun AuthenticatedAppShell(
                                     },
                                     onToggleHabit = viewModel::toggleHabit,
                                     onSelectFocusDuration = viewModel::selectFocusDuration,
-                                    onStartFocus = viewModel::startFocusTimer,
-                                    onPauseFocus = viewModel::pauseFocusTimer,
-                                    onResetFocus = viewModel::resetFocusTimer,
+                                    onStartFocus = { viewModel.startFocusTimer(context) },
+                                    onPauseFocus = { viewModel.pauseFocusTimer(context) },
+                                    onResetFocus = { viewModel.resetFocusTimer(context) },
+                                    onToggleAutoLock = { enabled -> viewModel.setAutoLockEnabled(context, enabled) },
+                                    onRefreshFocusLockStatus = { viewModel.refreshFocusLockStatus(context) },
                                     onSaveAssessment = viewModel::saveAssessment
                                 )
 
@@ -452,6 +456,13 @@ private fun AuthenticatedAppShell(
                     }
                 }
             }
+        }
+
+        if (focusState.isLocked && focusState.isRunning) {
+            FocusLockOverlay(
+                focusState = focusState,
+                onUnlockedEarly = { viewModel.unlockFocusWithConfirmation(context) }
+            )
         }
     }
 }

@@ -145,4 +145,8 @@
     <string name="reset_all_data">Reset all data</string>
     <string name="reset_confirm_title">Reset all saved data?</string>
     <string name="reset_confirm_body">This will clear usage entries, daily habits, assessment results, and saved feedback on this device.</string>
+
+    <!-- Focus Session Screen Lock -->
+    <string name="device_admin_label">Digital Dependency Focus Lock</string>
+    <string name="device_admin_description">Allows Digital Dependency to lock your phone screen when you start a Focus Session. No other device admin permissions are requested, and you can disable this anytime in Settings.</string>
 </resources>
