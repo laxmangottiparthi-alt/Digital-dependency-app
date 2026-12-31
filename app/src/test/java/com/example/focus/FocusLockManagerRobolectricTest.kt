@@ -1,7 +1,9 @@
 package com.example.focus
 
+import android.app.admin.DeviceAdminReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,5 +80,20 @@ class FocusLockManagerRobolectricTest {
         assertTrue(FocusLockManager.consumeCompletedFlag(context))
         // Second consume returns false (one-shot flag)
         assertFalse(FocusLockManager.consumeCompletedFlag(context))
+    }
+
+    @Test
+    fun `manifest exposes FocusDeviceAdminReceiver for ACTION_DEVICE_ADMIN_ENABLED`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val matches = context.packageManager.queryBroadcastReceivers(
+            Intent(DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED),
+            PackageManager.GET_META_DATA
+        )
+        val receiver = matches.firstOrNull {
+            it.activityInfo.name == FocusDeviceAdminReceiver::class.java.name
+        }
+        assertNotNull(receiver)
+        assertEquals("android.permission.BIND_DEVICE_ADMIN", receiver?.activityInfo?.permission)
+        assertNotNull(receiver?.activityInfo?.metaData?.getInt(DeviceAdminReceiver.DEVICE_ADMIN_META_DATA))
     }
 }
