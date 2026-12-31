@@ -546,10 +546,24 @@ private fun FocusTimerSection(
 ) {
     val context = LocalContext.current
     val ext = BalanceTheme.extended
+    var showAdminHelp by remember { mutableStateOf(false) }
+
+    val openDeviceAdminSettings: () -> Unit = {
+        val openedDirect = runCatching {
+            context.startActivity(FocusLockManager.createDeviceAdminSettingsIntent())
+        }.isSuccess
+        if (!openedDirect) {
+            runCatching {
+                context.startActivity(FocusLockManager.createSecuritySettingsIntent())
+            }
+        }
+    }
+
     val deviceAdminLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         onRefreshLockStatus()
+        showAdminHelp = !FocusLockManager.isDeviceAdminActive(context)
     }
 
     LazyColumn(
@@ -712,11 +726,61 @@ private fun FocusTimerSection(
                     if (!focusState.isDeviceAdminEnabled) {
                         TextButton(
                             onClick = {
-                                deviceAdminLauncher.launch(FocusLockManager.createEnableDeviceAdminIntent(context))
+                                val launched = runCatching {
+                                    deviceAdminLauncher.launch(
+                                        FocusLockManager.createEnableDeviceAdminIntent(context)
+                                    )
+                                }.isSuccess
+                                if (!launched) {
+                                    showAdminHelp = true
+                                    openDeviceAdminSettings()
+                                }
                             },
                             modifier = Modifier.testTag("focus_enable_device_lock_button")
                         ) {
                             Text("Enable")
+                        }
+                    }
+                }
+
+                if (!focusState.isDeviceAdminEnabled && showAdminHelp) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "If the popup didn't open or stayed off (common on Android 13–16 & realme UI): open Device Admin Apps to enable Digital Dependency Focus Lock, or open App Info → ⋮ → Allow restricted settings first.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = openDeviceAdminSettings,
+                                    modifier = Modifier.testTag("focus_open_device_admin_settings_button")
+                                ) {
+                                    Text("Device Admin Settings")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(FocusLockManager.createAppDetailsIntent(context))
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("focus_open_app_info_button")
+                                ) {
+                                    Text("App Info")
+                                }
+                            }
                         }
                     }
                 }

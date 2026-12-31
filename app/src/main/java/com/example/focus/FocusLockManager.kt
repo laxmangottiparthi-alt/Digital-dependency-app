@@ -62,6 +62,33 @@ object FocusLockManager {
     }
 
     /**
+     * Fallback intent that opens Android's Device Admin Apps screen directly
+     * (useful on OEM skins like realme UI / ColorOS when ACTION_ADD_DEVICE_ADMIN is suppressed).
+     */
+    fun createDeviceAdminSettingsIntent(): Intent {
+        return Intent().apply {
+            component = ComponentName(
+                "com.android.settings",
+                "com.android.settings.DeviceAdminSettings"
+            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun createSecuritySettingsIntent(): Intent {
+        return Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun createAppDetailsIntent(context: Context): Intent {
+        return Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = android.net.Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    /**
      * Locks the device screen immediately using DevicePolicyManager when Device Admin is enabled.
      * Returns true if the OS accepted the lock request.
      */
