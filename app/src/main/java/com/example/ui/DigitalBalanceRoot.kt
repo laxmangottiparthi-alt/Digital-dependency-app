@@ -23,20 +23,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -76,14 +79,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ai.WellnessAiViewModel
+import com.example.blocking.BlockingStore
+import com.example.blocking.DistractionBlockerService
 import com.example.data.local.LocalUsageStore
 import com.example.data.model.CloudState
 import com.example.data.model.ThemeMode
 import com.example.data.remote.FirestoreRepository
+import com.example.domain.BalanceAnalytics
 import com.example.ui.auth.performSignOut
 import com.example.ui.components.BalanceCard
-import com.example.ui.screens.ActivityAnalysisScreen
+import com.example.ui.screens.AnalyticsHubScreen
 import com.example.ui.screens.AppUsageScreen
+import com.example.ui.screens.BlockCenterScreen
+import com.example.ui.screens.FocusHubScreen
 import com.example.ui.screens.FocusLockOverlay
 import com.example.ui.screens.NewDashboardScreen
 import com.example.ui.screens.OnboardingAuthScreen
@@ -107,11 +115,11 @@ private data class AppNavItem(
 )
 
 private val APP_NAV_ITEMS = listOf(
-    AppNavItem(AppDestination.DASHBOARD, "Dashboard", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
+    AppNavItem(AppDestination.DASHBOARD, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
     AppNavItem(AppDestination.APPS, "Apps", Icons.Rounded.Apps, Icons.Outlined.Apps),
-    AppNavItem(AppDestination.ANALYSIS, "Analysis", Icons.Rounded.Analytics, Icons.Outlined.Analytics),
-    AppNavItem(AppDestination.REPORTS, "Reports", Icons.Rounded.Assessment, Icons.Outlined.Assessment),
-    AppNavItem(AppDestination.SETTINGS, "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
+    AppNavItem(AppDestination.ANALYSIS, "Analytics", Icons.Rounded.Analytics, Icons.Outlined.Analytics),
+    AppNavItem(AppDestination.BLOCK, "Block", Icons.Rounded.Shield, Icons.Outlined.Shield),
+    AppNavItem(AppDestination.FOCUS, "Focus", Icons.Rounded.CenterFocusStrong, Icons.Outlined.CenterFocusStrong)
 )
 
 @Composable
@@ -176,12 +184,21 @@ private fun AuthenticatedAppShell(
     val destination by viewModel.activeDestination.collectAsStateWithLifecycle()
     val analysisSubTab by viewModel.analysisSubTab.collectAsStateWithLifecycle()
     val focusState by viewModel.focusState.collectAsStateWithLifecycle()
+    val selectedFocusMode by viewModel.selectedFocusMode.collectAsStateWithLifecycle()
     val showPermissionDialog by viewModel.showPermissionDialog.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val aiPlanState by aiViewModel.planState.collectAsStateWithLifecycle()
     val aiMessages by aiViewModel.messages.collectAsStateWithLifecycle()
     val aiChatStatus by aiViewModel.chatStatus.collectAsStateWithLifecycle()
+    val blockingConfig by BlockingStore.configFlow.collectAsStateWithLifecycle()
+    val restrictionEvents by BlockingStore.eventsFlow.collectAsStateWithLifecycle()
+    val focusHistory by BlockingStore.focusHistoryFlow.collectAsStateWithLifecycle()
+    var accessibilityEnabled by remember { mutableStateOf(DistractionBlockerService.isServiceEnabled(context)) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        BlockingStore.ensureLoaded(context)
+    }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
@@ -193,6 +210,16 @@ private fun AuthenticatedAppShell(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshUsageAccessAndSync(context)
         viewModel.refreshFocusLockStatus(context)
+        BlockingStore.refreshFromDisk(context)
+        accessibilityEnabled = DistractionBlockerService.isServiceEnabled(context)
+    }
+
+    val todayKey = BalanceAnalytics.todayKey()
+    val focusMinutesToday = remember(focusHistory, todayKey) {
+        focusHistory.filter { it.dateKey == todayKey }.sumOf { it.durationMinutes }
+    }
+    val distractionsBlockedToday = remember(restrictionEvents, todayKey) {
+        restrictionEvents.count { it.dateKey == todayKey }
     }
 
     BackHandler(enabled = destination != AppDestination.DASHBOARD && !focusState.isLocked) {
@@ -246,6 +273,23 @@ private fun AuthenticatedAppShell(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                    },
+                    actions = {
+                        if (cloudState is CloudState.Success) {
+                            IconButton(
+                                onClick = {
+                                    viewModel.navigateTo(
+                                        if (destination == AppDestination.SETTINGS) AppDestination.DASHBOARD else AppDestination.SETTINGS
+                                    )
+                                },
+                                modifier = Modifier.testTag("topbar_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (destination == AppDestination.SETTINGS) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                                    contentDescription = "Settings"
+                                )
+                            }
+                        }
                     }
                 )
             },
@@ -256,15 +300,38 @@ private fun AuthenticatedAppShell(
                         containerColor = MaterialTheme.colorScheme.surface
                     ) {
                         APP_NAV_ITEMS.forEach { item ->
-                            val selected = destination == item.destination
+                            val selected = destination == item.destination ||
+                                (item.destination == AppDestination.ANALYSIS && destination == AppDestination.REPORTS)
+                            val isFocusTab = item.destination == AppDestination.FOCUS
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { viewModel.navigateTo(item.destination) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = item.label
-                                    )
+                                    if (isFocusTab) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(if (selected) 36.dp else 32.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(Color(0xFF6D28D9), Color(0xFF2563EB))
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = item.selectedIcon,
+                                                contentDescription = item.label,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.label
+                                        )
+                                    }
                                 },
                                 label = { Text(item.label, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_${item.destination.name.lowercase()}")
@@ -341,6 +408,12 @@ private fun AuthenticatedAppShell(
 
                 is CloudState.Success -> {
                     val data = cloudState.data
+                    LaunchedEffect(data.todayApps) {
+                        BlockingStore.updateTodayUsageCache(
+                            context,
+                            data.todayApps.associate { it.packageName to it.minutes.toInt() }
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
@@ -378,10 +451,15 @@ private fun AuthenticatedAppShell(
                             when (target) {
                                 AppDestination.DASHBOARD -> NewDashboardScreen(
                                     state = data,
-                                    onRefreshUsage = { viewModel.refreshUsageAccessAndSync(context, forceToast = true, forceSync = true) },
+                                    onRefreshUsage = {
+                                        viewModel.refreshUsageAccessAndSync(context, forceToast = true, forceSync = true)
+                                        viewModel.syncTodayUsageToBlocker(context)
+                                    },
                                     onOpenPermissionSetup = { viewModel.setPermissionDialogVisible(true) },
                                     onNavigate = viewModel::navigateTo,
-                                    onOpenAnalysis = viewModel::openAnalysis
+                                    onOpenAnalysis = viewModel::openAnalysis,
+                                    focusMinutesToday = focusMinutesToday,
+                                    distractionsBlockedToday = distractionsBlockedToday
                                 )
 
                                 AppDestination.APPS -> AppUsageScreen(
@@ -390,24 +468,24 @@ private fun AuthenticatedAppShell(
                                     onDateRangeSelected = viewModel::setDateRange,
                                     onUpdateCategory = viewModel::updateAppCategory,
                                     onAddManualEntry = viewModel::addManualUsage,
-                                    onDeleteEntry = viewModel::deleteUsageEntry
+                                    onDeleteEntry = viewModel::deleteUsageEntry,
+                                    blockingConfig = blockingConfig,
+                                    onUpsertAppLimit = { rule ->
+                                        viewModel.upsertAppLimit(context, rule)
+                                        viewModel.syncTodayUsageToBlocker(context)
+                                    }
                                 )
 
-                                AppDestination.ANALYSIS -> ActivityAnalysisScreen(
+                                AppDestination.ANALYSIS -> AnalyticsHubScreen(
                                     state = data,
                                     activeTab = analysisSubTab,
-                                    focusState = focusState,
                                     onSelectTab = viewModel::setAnalysisSubTab,
+                                    onDateRangeSelected = viewModel::setDateRange,
+                                    onSaveSnapshot = viewModel::saveCurrentReportSnapshot,
                                     onSaveFeedbackNote = { title, body ->
                                         viewModel.saveFeedbackNote(title, body)
                                     },
                                     onToggleHabit = viewModel::toggleHabit,
-                                    onSelectFocusDuration = viewModel::selectFocusDuration,
-                                    onStartFocus = { viewModel.startFocusTimer(context) },
-                                    onPauseFocus = { viewModel.pauseFocusTimer(context) },
-                                    onResetFocus = { viewModel.resetFocusTimer(context) },
-                                    onToggleAutoLock = { enabled -> viewModel.setAutoLockEnabled(context, enabled) },
-                                    onRefreshFocusLockStatus = { viewModel.refreshFocusLockStatus(context) },
                                     onSaveAssessment = viewModel::saveAssessment,
                                     aiPlanState = aiPlanState,
                                     aiMessages = aiMessages,
@@ -415,6 +493,37 @@ private fun AuthenticatedAppShell(
                                     onGenerateAiPlan = { aiViewModel.generateActionPlan(data) },
                                     onSendAiMessage = { text -> aiViewModel.sendMessage(text, data) },
                                     onClearAiChat = aiViewModel::clearChat
+                                )
+
+                                AppDestination.BLOCK -> BlockCenterScreen(
+                                    state = data,
+                                    config = blockingConfig,
+                                    events = restrictionEvents,
+                                    accessibilityEnabled = accessibilityEnabled,
+                                    onToggleRule = { rule, enabled -> viewModel.toggleContentRule(context, rule, enabled) },
+                                    onUpsertAppLimit = { rule ->
+                                        viewModel.upsertAppLimit(context, rule)
+                                        viewModel.syncTodayUsageToBlocker(context)
+                                    },
+                                    onUpdateSchedule = { enabled, s, e -> viewModel.updateBlockingSchedule(context, enabled, s, e) },
+                                    onPauseRestrictions = { mins -> viewModel.pauseRestrictions(context, mins) },
+                                    onRefreshAccessibility = { accessibilityEnabled = DistractionBlockerService.isServiceEnabled(context) }
+                                )
+
+                                AppDestination.FOCUS -> FocusHubScreen(
+                                    focusState = focusState,
+                                    selectedMode = selectedFocusMode,
+                                    blockingConfig = blockingConfig,
+                                    focusHistory = focusHistory,
+                                    restrictionEvents = restrictionEvents,
+                                    onSelectMode = viewModel::selectFocusMode,
+                                    onSelectDuration = viewModel::selectFocusDuration,
+                                    onStartFocus = { viewModel.startFocusTimer(context) },
+                                    onPauseFocus = { viewModel.pauseFocusTimer(context) },
+                                    onResetFocus = { viewModel.resetFocusTimer(context) },
+                                    onToggleAutoLock = { enabled -> viewModel.setAutoLockEnabled(context, enabled) },
+                                    onRefreshLockStatus = { viewModel.refreshFocusLockStatus(context) },
+                                    onToggleModeRule = { rule, enabled -> viewModel.toggleContentRule(context, rule, enabled) }
                                 )
 
                                 AppDestination.REPORTS -> ReportsScreen(

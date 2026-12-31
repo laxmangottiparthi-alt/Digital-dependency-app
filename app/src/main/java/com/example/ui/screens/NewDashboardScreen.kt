@@ -15,15 +15,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VideogameAsset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.example.ui.components.AppIconImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +69,8 @@ fun NewDashboardScreen(
     onOpenPermissionSetup: () -> Unit,
     onNavigate: (AppDestination) -> Unit,
     onOpenAnalysis: (AnalysisSubTab) -> Unit,
+    focusMinutesToday: Int = 0,
+    distractionsBlockedToday: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val ext = BalanceTheme.extended
@@ -268,6 +277,98 @@ fun NewDashboardScreen(
             }
         }
 
+        // Signature Focus Mode Spotlight Card
+        item {
+            Surface(
+                onClick = { onNavigate(AppDestination.FOCUS) },
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .testTag("dashboard_focus_spotlight")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF4C1D95), Color(0xFF2563EB))
+                            )
+                        )
+                        .padding(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "SIGNATURE FOCUS MODE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFC4B5FD)
+                            )
+                            Text(
+                                text = "Stay focused on what matters",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${BalanceAnalytics.formatMinutes(focusMinutesToday)} focused · $distractionsBlockedToday blocked today",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.86f)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CenterFocusStrong,
+                                contentDescription = "Open Focus Mode",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Focus & Distraction Quick KPI Row
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StatTile(
+                    label = "Focus time today",
+                    value = BalanceAnalytics.formatMinutes(focusMinutesToday),
+                    subtitle = "Tap Focus to start a sprint",
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onNavigate(AppDestination.FOCUS) }
+                )
+                StatTile(
+                    label = "Distractions blocked",
+                    value = distractionsBlockedToday.toString(),
+                    subtitle = "Protected by Blocker",
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onNavigate(AppDestination.BLOCK) }
+                )
+            }
+        }
+
         // Study/Productive vs Entertainment/Social/Gaming + App count
         item {
             Column(
@@ -433,9 +534,14 @@ fun NewDashboardScreen(
                                     .fillMaxWidth()
                                     .clickable { onNavigate(AppDestination.APPS) }
                                     .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                AppIconImage(
+                                    packageName = app.packageName,
+                                    appName = app.appName,
+                                    size = 38.dp
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(app.appName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     Text("${app.launchCount} open(s) · Longest ${app.longestSessionMinutes}m", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

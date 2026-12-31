@@ -110,25 +110,29 @@ fun ActivityAnalysisScreen(
     onGenerateAiPlan: () -> Unit = {},
     onSendAiMessage: (String) -> Unit = {},
     onClearAiChat: () -> Unit = {},
+    hideTabBar: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(
-            selectedTabIndex = activeTab.ordinal,
-            edgePadding = 16.dp,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            AnalysisSubTab.entries.forEach { tab ->
-                Tab(
-                    selected = activeTab == tab,
-                    onClick = { onSelectTab(tab) },
-                    text = { Text(tab.label, maxLines = 1) },
-                    modifier = Modifier.testTag("analysis_tab_${tab.name.lowercase()}")
-                )
+        if (!hideTabBar) {
+            PrimaryScrollableTabRow(
+                selectedTabIndex = activeTab.ordinal,
+                edgePadding = 16.dp,
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
+                AnalysisSubTab.entries.forEach { tab ->
+                    Tab(
+                        selected = activeTab == tab,
+                        onClick = { onSelectTab(tab) },
+                        text = { Text(tab.label, maxLines = 1) },
+                        modifier = Modifier.testTag("analysis_tab_${tab.name.lowercase()}")
+                    )
+                }
             }
         }
 
         when (activeTab) {
+            AnalysisSubTab.OVERVIEW,
             AnalysisSubTab.PATTERNS -> PatternsSection(state)
             AnalysisSubTab.FEEDBACK -> SmartFeedbackSection(state, onSaveFeedbackNote)
             AnalysisSubTab.AI_COACH -> AiCoachScreen(

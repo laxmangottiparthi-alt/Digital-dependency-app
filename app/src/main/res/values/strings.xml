@@ -149,4 +149,9 @@
     <!-- Focus Session Screen Lock -->
     <string name="device_admin_label">Digital Dependency Focus Lock</string>
     <string name="device_admin_description">Allows Digital Dependency to lock your phone screen when you start a Focus Session. No other device admin permissions are requested, and you can disable this anytime in Settings.</string>
+
+    <!-- Accessibility Distraction Blocker -->
+    <string name="accessibility_service_label">Digital Dependency Blocker</string>
+    <string name="accessibility_service_summary">Optional blocker for distracting sections like YouTube Shorts and Instagram Reels.</string>
+    <string name="accessibility_service_description">Detects only supported distracting sections (such as YouTube Shorts and Instagram Reels) and user-selected blocked apps so Digital Dependency can show a focus reminder. It never reads private messages, passwords, or personal content.</string>
 </resources>

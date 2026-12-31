@@ -61,6 +61,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import com.example.blocking.AppLimitRule
+import com.example.blocking.BlockingConfig
+import com.example.ui.components.AppIconImage
 import com.example.ui.theme.BalanceTheme
 import com.example.ui.viewmodel.DependencyUiState
 import com.example.usage.UsageStatsCollector
@@ -74,20 +82,31 @@ fun AppUsageScreen(
     onUpdateCategory: (packageName: String, appName: String, category: AppCategory) -> Unit,
     onAddManualEntry: (appName: String, minutes: Int, category: AppCategory, dateKey: String) -> Unit,
     onDeleteEntry: (String) -> Unit,
+    blockingConfig: BlockingConfig = BlockingConfig(),
+    onUpsertAppLimit: (AppLimitRule) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = BalanceTheme.extended
     var selectedCategoryFilter by rememberSaveable { mutableStateOf<AppCategory?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var sortMode by rememberSaveable { mutableStateOf(0) } // 0 = usage, 1 = launches, 2 = name
     var editingApp by remember { mutableStateOf<AppUsageRecord?>(null) }
+    var editingLimitApp by remember { mutableStateOf<AppUsageRecord?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showRangeDialog by remember { mutableStateOf(false) }
 
-    val rangeApps = remember(state.allUsage, state.reportStartDate, state.reportEndDate, selectedCategoryFilter) {
-        state.allUsage
+    val rangeApps = remember(state.allUsage, state.reportStartDate, state.reportEndDate, selectedCategoryFilter, searchQuery, sortMode) {
+        val base = state.allUsage
             .filter { it.dateKey in state.reportStartDate..state.reportEndDate }
             .filter { selectedCategoryFilter == null || it.resolvedCategory() == selectedCategoryFilter }
-            .sortedWith(compareByDescending<AppUsageRecord> { it.dateKey }.thenByDescending { it.minutes })
+            .filter { searchQuery.isBlank() || it.appName.contains(searchQuery.trim(), ignoreCase = true) }
+        when (sortMode) {
+            1 -> base.sortedByDescending { it.launchCount }
+            2 -> base.sortedBy { it.appName.lowercase() }
+            else -> base.sortedWith(compareByDescending<AppUsageRecord> { it.dateKey }.thenByDescending { it.minutes })
+        }
     }
+    val totalRangeMinutes = remember(rangeApps) { rangeApps.sumOf { it.minutes.toInt() }.coerceAtLeast(1) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -146,6 +165,45 @@ fun AppUsageScreen(
                 }
             }
 
+            // Search & sort controls
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 680.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search apps...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("apps_search_input")
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = sortMode == 0,
+                            onClick = { sortMode = 0 },
+                            label = { Text("Most used") }
+                        )
+                        FilterChip(
+                            selected = sortMode == 1,
+                            onClick = { sortMode = 1 },
+                            label = { Text("Most opens") }
+                        )
+                        FilterChip(
+                            selected = sortMode == 2,
+                            onClick = { sortMode = 2 },
+                            label = { Text("A–Z") }
+                        )
+                    }
+                }
+            }
+
             // 6-category filter chips
             item {
                 FlowRow(
@@ -192,6 +250,8 @@ fun AppUsageScreen(
                 }
             } else {
                 items(rangeApps, key = { "${it.id}_${it.dateKey}_${it.packageName}" }) { app ->
+                    val sharePct = ((app.minutes.toFloat() / totalRangeMinutes.toFloat()) * 100f).coerceIn(0f, 100f)
+                    val limitRule = blockingConfig.appLimits[app.packageName]
                     BalanceCard(
                         modifier = Modifier
                             .widthIn(max = 680.dp)
@@ -199,81 +259,99 @@ fun AppUsageScreen(
                             .testTag("app_item_${app.id}"),
                         contentPadding = 14.dp
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = app.appName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                AppIconImage(
+                                    packageName = app.packageName,
+                                    appName = app.appName,
+                                    size = 42.dp
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    CategoryPill(app.resolvedCategory())
                                     Text(
-                                        text = app.dateKey,
+                                        text = app.appName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CategoryPill(app.resolvedCategory())
+                                        Text(
+                                            text = "${sharePct.toInt()}% share",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (limitRule != null && (limitRule.dailyLimitMinutes > 0 || limitRule.blockCompletely)) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Shield,
+                                                contentDescription = "Limit active",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(start = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${app.launchCount} open(s) · Longest ${app.longestSessionMinutes}m · ${app.dateKey}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    if (app.manual) {
-                                        Text(
-                                            text = "Manual",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    } else if (state.allDailyMeta[app.dateKey]?.usedFallbackPackages?.contains(app.packageName) == true) {
-                                        Text(
-                                            text = "Est.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.tertiary
-                                        )
-                                    }
                                 }
-                                Text(
-                                    text = "${app.launchCount} open(s) · Longest session ${app.longestSessionMinutes}m",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = BalanceAnalytics.formatMinutes(app.minutes.toInt()),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row {
-                                    IconButton(onClick = { editingApp = app }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = "Edit category for ${app.appName}",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    if (app.manual) {
-                                        IconButton(onClick = { onDeleteEntry(app.id) }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Delete ${app.appName}",
-                                                tint = MaterialTheme.colorScheme.error
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = BalanceAnalytics.formatMinutes(app.minutes.toInt()),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (!app.manual) {
+                                        TextButton(
+                                            onClick = { editingLimitApp = app },
+                                            modifier = Modifier.testTag("app_limit_btn_${app.id}")
+                                        ) {
+                                            Text(
+                                                text = if ((limitRule?.dailyLimitMinutes ?: 0) > 0) "${limitRule?.dailyLimitMinutes}m lim" else "Limit",
+                                                style = MaterialTheme.typography.labelSmall
                                             )
                                         }
                                     }
                                 }
                             }
+                            LinearProgressIndicator(
+                                progress = { sharePct / 100f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                            )
                         }
                     }
                 }
             }
-            item { Spacer(Modifier.height(64.dp)) }
         }
+    }
+
+    editingLimitApp?.let { app ->
+        val existing = blockingConfig.appLimits[app.packageName] ?: AppLimitRule(
+            packageName = app.packageName,
+            appName = app.appName
+        )
+        AppLimitEditorDialog(
+            appName = app.appName,
+            initialRule = existing,
+            onDismiss = { editingLimitApp = null },
+            onSave = { updated ->
+                onUpsertAppLimit(updated)
+                editingLimitApp = null
+            }
+        )
     }
 
     // Category correction & session detail dialog

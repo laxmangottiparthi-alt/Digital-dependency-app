@@ -5,6 +5,10 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.blocking.AppLimitRule
+import com.example.blocking.BlockingStore
+import com.example.blocking.ContentRuleId
+import com.example.blocking.FocusModeType
 import com.example.data.local.LocalUsageCache
 import com.example.data.local.LocalUsageStore
 import com.example.data.model.AppCategory
@@ -49,7 +53,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 
 enum class AppDestination {
-    DASHBOARD, APPS, ANALYSIS, REPORTS, SETTINGS
+    DASHBOARD, APPS, ANALYSIS, BLOCK, FOCUS, REPORTS, SETTINGS
 }
 
 data class FocusTimerState(
@@ -72,6 +76,7 @@ data class FocusTimerState(
 }
 
 enum class AnalysisSubTab(val label: String) {
+    OVERVIEW("Overview"),
     PATTERNS("Patterns"),
     FEEDBACK("Feedback"),
     AI_COACH("AI Coach"),
@@ -130,7 +135,7 @@ class DependencyViewModel(
     private val _activeDestination = MutableStateFlow(AppDestination.DASHBOARD)
     val activeDestination: StateFlow<AppDestination> = _activeDestination.asStateFlow()
 
-    private val _analysisSubTab = MutableStateFlow(AnalysisSubTab.PATTERNS)
+    private val _analysisSubTab = MutableStateFlow(AnalysisSubTab.OVERVIEW)
     val analysisSubTab: StateFlow<AnalysisSubTab> = _analysisSubTab.asStateFlow()
 
     private val _hasUsagePermission = MutableStateFlow(false)
@@ -150,8 +155,12 @@ class DependencyViewModel(
     private val _focusState = MutableStateFlow(FocusTimerState())
     val focusState: StateFlow<FocusTimerState> = _focusState.asStateFlow()
 
+    private val _selectedFocusMode = MutableStateFlow(FocusModeType.STUDY)
+    val selectedFocusMode: StateFlow<FocusModeType> = _selectedFocusMode.asStateFlow()
+
     private var timerJob: Job? = null
     private var timerEndMillis: Long = 0L
+    private var sessionStartMillis: Long = 0L
     private var lastAutoSyncMillis: Long = 0L
     private var lastPermissionGranted: Boolean? = null
 
@@ -401,12 +410,59 @@ class DependencyViewModel(
     }
 
     fun openAnalysis(tab: AnalysisSubTab) {
+        if (tab == AnalysisSubTab.FOCUS) {
+            _activeDestination.value = AppDestination.FOCUS
+            return
+        }
         _analysisSubTab.value = tab
         _activeDestination.value = AppDestination.ANALYSIS
     }
 
     fun setAnalysisSubTab(tab: AnalysisSubTab) {
         _analysisSubTab.value = tab
+    }
+
+    fun selectFocusMode(mode: FocusModeType) {
+        _selectedFocusMode.value = mode
+        if (!_focusState.value.isRunning) {
+            selectFocusDuration(mode.defaultMinutes)
+        }
+    }
+
+    fun toggleContentRule(context: Context, rule: ContentRuleId, enabled: Boolean) {
+        BlockingStore.toggleRule(context, rule, enabled)
+    }
+
+    fun upsertAppLimit(context: Context, rule: AppLimitRule) {
+        BlockingStore.upsertAppLimit(context, rule)
+        _snackbarMessage.value = "Updated limit for ${rule.appName}."
+    }
+
+    fun updateBlockingSchedule(context: Context, enabled: Boolean, startHour: Int, endHour: Int) {
+        val current = BlockingStore.getConfig(context)
+        BlockingStore.saveConfig(
+            context,
+            current.copy(
+                scheduleEnabled = enabled,
+                scheduleStartHour = startHour.coerceIn(0, 23),
+                scheduleEndHour = endHour.coerceIn(0, 23)
+            )
+        )
+    }
+
+    fun pauseRestrictions(context: Context, minutes: Int) {
+        BlockingStore.setTemporaryOverride(context, minutes)
+        _snackbarMessage.value = if (minutes > 0) {
+            "Restrictions paused for $minutes minutes."
+        } else {
+            "Restrictions resumed."
+        }
+    }
+
+    fun syncTodayUsageToBlocker(context: Context) {
+        val data = (uiState.value as? CloudState.Success)?.data ?: return
+        val map = data.todayApps.associate { it.packageName to it.minutes.toInt() }
+        BlockingStore.updateTodayUsageCache(context, map)
     }
 
     fun setPermissionDialogVisible(visible: Boolean) {
@@ -897,6 +953,17 @@ class DependencyViewModel(
         val secure = FocusLockManager.isDeviceSecure(appCtx)
         val cheer = BalanceAnalytics.FOCUS_CHEERS.random()
 
+        // Activate the Focus Mode content restriction shields immediately.
+        val mode = _selectedFocusMode.value
+        val activeRules = BlockingStore.getConfig(appCtx).enabledRules + mode.defaultContentRules
+        BlockingStore.setActiveFocusProtection(
+            context = appCtx,
+            active = true,
+            rules = activeRules,
+            modeName = mode.label
+        )
+        sessionStartMillis = System.currentTimeMillis()
+
         // Always activate the in-app credential lock when auto-lock is enabled so returning early requires screen lock.
         val shouldLock = autoLock
         FocusLockManager.saveActiveSession(appCtx, endMillis, current.selectedMinutes, shouldLock)
@@ -933,6 +1000,14 @@ class DependencyViewModel(
                     val mins = _focusState.value.selectedMinutes
                     FocusLockManager.clearActiveSession(appCtx)
                     FocusLockManager.cancelFocusCompleteAlarm(appCtx)
+                    BlockingStore.setActiveFocusProtection(appCtx, active = false)
+                    BlockingStore.recordFocusSession(
+                        context = appCtx,
+                        modeName = _selectedFocusMode.value.label,
+                        durationMinutes = mins,
+                        completed = true,
+                        startMillis = if (sessionStartMillis > 0L) sessionStartMillis else System.currentTimeMillis() - mins * 60_000L
+                    )
                     FocusCompleteReceiver.showCompletionNotification(appCtx, mins)
                     _focusState.value = _focusState.value.copy(
                         remainingSeconds = 0,
@@ -955,6 +1030,7 @@ class DependencyViewModel(
         val appCtx = context.applicationContext
         FocusLockManager.cancelFocusCompleteAlarm(appCtx)
         FocusLockManager.clearActiveSession(appCtx)
+        BlockingStore.setActiveFocusProtection(appCtx, active = false)
         _focusState.value = _focusState.value.copy(
             isRunning = false,
             isLocked = false,
@@ -970,6 +1046,7 @@ class DependencyViewModel(
         val appCtx = context.applicationContext
         FocusLockManager.cancelFocusCompleteAlarm(appCtx)
         FocusLockManager.clearActiveSession(appCtx)
+        BlockingStore.setActiveFocusProtection(appCtx, active = false)
         _focusState.value = _focusState.value.copy(
             isRunning = false,
             isLocked = false,
@@ -979,10 +1056,26 @@ class DependencyViewModel(
     }
 
     fun resetFocusTimer(context: Context) {
+        val wasRunning = _focusState.value.isRunning
+        val startedAt = sessionStartMillis
         stopTimer()
         val appCtx = context.applicationContext
         FocusLockManager.cancelFocusCompleteAlarm(appCtx)
         FocusLockManager.clearActiveSession(appCtx)
+        BlockingStore.setActiveFocusProtection(appCtx, active = false)
+        if (wasRunning && startedAt > 0L) {
+            val elapsedMin = ((System.currentTimeMillis() - startedAt) / 60_000L).toInt()
+            if (elapsedMin >= 1) {
+                BlockingStore.recordFocusSession(
+                    context = appCtx,
+                    modeName = _selectedFocusMode.value.label,
+                    durationMinutes = elapsedMin,
+                    completed = false,
+                    startMillis = startedAt
+                )
+            }
+        }
+        sessionStartMillis = 0L
         val cur = _focusState.value
         val mins = cur.selectedMinutes
         _focusState.value = FocusTimerState(
