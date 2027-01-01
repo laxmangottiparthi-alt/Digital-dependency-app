@@ -136,6 +136,18 @@ class WellnessAiViewModel : ViewModel() {
     private val conversationHistory = mutableListOf<Content>()
     private var nextMessageId = 1L
 
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val raw = listOfNotNull(e.message, e.cause?.message).joinToString(" ")
+        val lower = raw.lowercase()
+        return when {
+            "app check" in lower || "attestation" in lower || "debug token" in lower ->
+                "Firebase App Check rejected this build. In Firebase Console → App Check, register this device's debug token (Debug builds) or verify reCAPTCHA Enterprise and your SHA-256 fingerprint (Release builds), then wait 2 minutes and retry."
+            "too many attempts" in lower ->
+                "Firebase App Check temporarily rate-limited requests after failed token checks. Fix the App Check token/SHA-256 setup in Firebase Console, wait a few minutes, and retry."
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        }
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
@@ -216,7 +228,7 @@ class WellnessAiViewModel : ViewModel() {
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to generate AI action plan", e)
                 _planState.value = AiPlanUiState.Error(
-                    e.localizedMessage ?: "Unable to generate your AI plan right now."
+                    formatAiError(e, "Unable to generate your AI plan right now.")
                 )
             }
         }
@@ -299,7 +311,7 @@ class WellnessAiViewModel : ViewModel() {
                 Log.e(TAG, "AI coach streaming failed", e)
                 _messages.value = _messages.value.filterNot { it.id == aiMsgId && it.text.isBlank() }
                 _chatStatus.value = AiChatStatus.Error(
-                    e.localizedMessage ?: "Couldn't reach the AI coach right now."
+                    formatAiError(e, "Couldn't reach the AI coach right now.")
                 )
             }
         }

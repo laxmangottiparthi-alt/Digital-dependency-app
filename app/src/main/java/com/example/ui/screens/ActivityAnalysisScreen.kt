@@ -67,6 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.FeedbackType
@@ -831,26 +832,73 @@ private fun AssessmentSection(
             }
         }
 
-        items(BalanceAnalytics.ASSESSMENT_QUESTIONS.withIndex().toList()) { (idx, question) ->
+        items(
+            items = BalanceAnalytics.ASSESSMENT_QUESTIONS.withIndex().toList(),
+            key = { (idx, _) -> idx }
+        ) { (idx, question) ->
             BalanceCard(modifier = Modifier.widthIn(max = 680.dp), contentPadding = 14.dp) {
                 Text("${idx + 1}. $question", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    BalanceAnalytics.ASSESSMENT_OPTIONS.forEachIndexed { optIdx, optLabel ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { answers[idx] = optIdx }
-                        ) {
-                            RadioButton(
-                                selected = answers[idx] == optIdx,
-                                onClick = { answers[idx] = optIdx }
-                            )
-                            Text(optLabel, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BalanceAnalytics.ASSESSMENT_OPTIONS
+                        .withIndex()
+                        .chunked(2)
+                        .forEach { rowOptions ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowOptions.forEach { (optIdx, optLabel) ->
+                                    val selected = answers[idx] == optIdx
+                                    Surface(
+                                        onClick = { answers[idx] = optIdx },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        },
+                                        border = BorderStroke(
+                                            width = 1.dp,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            }
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("quiz_q${idx}_opt$optIdx")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(end = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = selected,
+                                                onClick = { answers[idx] = optIdx }
+                                            )
+                                            Text(
+                                                text = optLabel,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (rowOptions.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
-                    }
                 }
             }
         }
