@@ -33,8 +33,12 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,7 +101,11 @@ import com.example.ui.screens.NewDashboardScreen
 import com.example.ui.screens.OnboardingAuthScreen
 import com.example.ui.screens.PermissionSetupDialog
 import com.example.ui.screens.ReportsScreen
+import com.example.alerts.SmartAlertsStore
+import com.example.alerts.UsageMonitorWorker
 import com.example.ui.screens.SettingsPrivacyScreen
+import com.example.ui.screens.SmartAlertsHubScreen
+import com.example.ui.screens.SmartAlertsTab
 import com.example.ui.theme.BrandPurple
 import com.example.ui.theme.BrandPurpleGlow
 import com.example.ui.theme.DigitalBalanceTheme
@@ -193,11 +201,17 @@ private fun AuthenticatedAppShell(
     val blockingConfig by BlockingStore.configFlow.collectAsStateWithLifecycle()
     val restrictionEvents by BlockingStore.eventsFlow.collectAsStateWithLifecycle()
     val focusHistory by BlockingStore.focusHistoryFlow.collectAsStateWithLifecycle()
+    val alertsConfig by SmartAlertsStore.configFlow.collectAsStateWithLifecycle()
+    val routines by SmartAlertsStore.routinesFlow.collectAsStateWithLifecycle()
+    val alertHistory by SmartAlertsStore.historyFlow.collectAsStateWithLifecycle()
+    val smartAlertsTab by viewModel.smartAlertsTab.collectAsStateWithLifecycle()
     var accessibilityEnabled by remember { mutableStateOf(DistractionBlockerService.isServiceEnabled(context)) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val unreadAlertsCount = remember(alertHistory) { alertHistory.count { !it.isRead } }
 
     LaunchedEffect(Unit) {
         BlockingStore.ensureLoaded(context)
+        SmartAlertsStore.ensureLoaded(context)
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -211,6 +225,7 @@ private fun AuthenticatedAppShell(
         viewModel.refreshUsageAccessAndSync(context)
         viewModel.refreshFocusLockStatus(context)
         BlockingStore.refreshFromDisk(context)
+        SmartAlertsStore.refreshFromDisk(context)
         accessibilityEnabled = DistractionBlockerService.isServiceEnabled(context)
     }
 
@@ -276,6 +291,27 @@ private fun AuthenticatedAppShell(
                     },
                     actions = {
                         if (cloudState is CloudState.Success) {
+                            IconButton(
+                                onClick = {
+                                    viewModel.openSmartAlerts(
+                                        if (unreadAlertsCount > 0) SmartAlertsTab.HISTORY else SmartAlertsTab.OVERVIEW
+                                    )
+                                },
+                                modifier = Modifier.testTag("topbar_alerts_button")
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (unreadAlertsCount > 0) {
+                                            Badge { Text(unreadAlertsCount.coerceAtMost(99).toString()) }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (destination == AppDestination.SMART_ALERTS) Icons.Rounded.Notifications else Icons.Outlined.Notifications,
+                                        contentDescription = "Smart Alerts & History"
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     viewModel.navigateTo(
@@ -413,6 +449,15 @@ private fun AuthenticatedAppShell(
                             context,
                             data.todayApps.associate { it.packageName to it.minutes.toInt() }
                         )
+                        val longestRecent = data.todaySessions
+                            .filter { System.currentTimeMillis() - it.endMillis <= 30 * 60_000L }
+                            .maxOfOrNull { it.durationMinutes } ?: 0
+                        UsageMonitorWorker.evaluateAndNotify(
+                            context = context,
+                            todayApps = data.todayApps,
+                            yesterdayTotalMinutes = data.yesterdayTotalMinutes,
+                            recentContinuousMinutes = longestRecent
+                        )
                     }
                     Row(
                         modifier = Modifier
@@ -459,7 +504,10 @@ private fun AuthenticatedAppShell(
                                     onNavigate = viewModel::navigateTo,
                                     onOpenAnalysis = viewModel::openAnalysis,
                                     focusMinutesToday = focusMinutesToday,
-                                    distractionsBlockedToday = distractionsBlockedToday
+                                    distractionsBlockedToday = distractionsBlockedToday,
+                                    activeRoutinesCount = routines.count { it.enabled },
+                                    unreadAlertsCount = unreadAlertsCount,
+                                    onOpenSmartAlerts = { tab -> viewModel.openSmartAlerts(tab) }
                                 )
 
                                 AppDestination.APPS -> AppUsageScreen(
@@ -526,6 +574,22 @@ private fun AuthenticatedAppShell(
                                     onToggleModeRule = { rule, enabled -> viewModel.toggleContentRule(context, rule, enabled) }
                                 )
 
+                                AppDestination.SMART_ALERTS -> SmartAlertsHubScreen(
+                                    state = data,
+                                    alertsConfig = alertsConfig,
+                                    routines = routines,
+                                    history = alertHistory,
+                                    blockingConfig = blockingConfig,
+                                    initialTab = smartAlertsTab,
+                                    onBack = { viewModel.navigateTo(AppDestination.DASHBOARD) },
+                                    onUpsertAppLimit = { rule ->
+                                        viewModel.upsertAppLimit(context, rule)
+                                        viewModel.syncTodayUsageToBlocker(context)
+                                    },
+                                    onOpenPermissionSetup = { viewModel.setPermissionDialogVisible(true) },
+                                    onShowMessage = { msg -> viewModel.showSnackbar(msg) }
+                                )
+
                                 AppDestination.REPORTS -> ReportsScreen(
                                     state = data,
                                     onDateRangeSelected = viewModel::setDateRange,
@@ -535,6 +599,7 @@ private fun AuthenticatedAppShell(
                                 AppDestination.SETTINGS -> SettingsPrivacyScreen(
                                     state = data,
                                     onOpenPermissionSetup = { viewModel.setPermissionDialogVisible(true) },
+                                    onOpenSmartAlerts = { viewModel.openSmartAlerts(SmartAlertsTab.SETTINGS) },
                                     onUpdateGoalHours = { hours ->
                                         viewModel.updatePreferences(context = context, dailyGoalHours = hours)
                                     },

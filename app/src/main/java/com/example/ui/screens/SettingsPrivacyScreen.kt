@@ -65,6 +65,7 @@ import kotlin.math.roundToInt
 fun SettingsPrivacyScreen(
     state: DependencyUiState,
     onOpenPermissionSetup: () -> Unit,
+    onOpenSmartAlerts: () -> Unit = {},
     onUpdateGoalHours: (Int) -> Unit,
     onUpdateSchedule: (focusStart: Int, focusEnd: Int, bedtime: Int) -> Unit,
     onUpdateNotifications: (focus: Boolean, breaks: Boolean, goals: Boolean, bedtime: Boolean) -> Unit,
@@ -260,6 +261,39 @@ fun SettingsPrivacyScreen(
                             onClick = { onUpdateSchedule(p.focusStartHour.toInt(), p.focusEndHour.toInt(), hr) },
                             label = { Text("$hr:00") }
                         )
+                    }
+                }
+            }
+        }
+
+        // Dedicated Smart Alerts & Reminders Hub entry
+        item {
+            BalanceCard(
+                modifier = Modifier.widthIn(max = 680.dp),
+                containerColor = ext.softPanelBg,
+                borderColor = ext.softPanelBorder
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        EyebrowText("SOUND, LIMITS & ROUTINE")
+                        Text("Smart Alerts & Reminders", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Configure 50/80/100% warnings, custom sounds, vibration, quiet hours, break reminders, daily routines, and history.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = onOpenSmartAlerts,
+                        modifier = Modifier
+                            .padding(start = 10.dp)
+                            .testTag("settings_open_smart_alerts_button")
+                    ) {
+                        Text("Open")
                     }
                 }
             }

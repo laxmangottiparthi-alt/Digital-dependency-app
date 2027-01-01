@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
@@ -71,6 +73,9 @@ fun NewDashboardScreen(
     onOpenAnalysis: (AnalysisSubTab) -> Unit,
     focusMinutesToday: Int = 0,
     distractionsBlockedToday: Int = 0,
+    activeRoutinesCount: Int = 0,
+    unreadAlertsCount: Int = 0,
+    onOpenSmartAlerts: (SmartAlertsTab) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = BalanceTheme.extended
@@ -366,6 +371,77 @@ fun NewDashboardScreen(
                         .weight(1f)
                         .clickable { onNavigate(AppDestination.BLOCK) }
                 )
+            }
+        }
+
+        // Smart Alerts & Daily Routine quick hub
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = { onOpenSmartAlerts(SmartAlertsTab.OVERVIEW) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dashboard_smart_alerts_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FeatureIconBadge(
+                            icon = Icons.Rounded.NotificationsActive,
+                            tint = MaterialTheme.colorScheme.primary,
+                            backgroundColor = ext.violetBg,
+                            size = 38.dp
+                        )
+                        Column {
+                            Text("Smart Alerts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (unreadAlertsCount > 0) "$unreadAlertsCount unread" else "50/80/100% limits",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    onClick = { onOpenSmartAlerts(SmartAlertsTab.ROUTINE) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dashboard_daily_routine_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FeatureIconBadge(
+                            icon = Icons.Rounded.Alarm,
+                            tint = ext.productiveColor,
+                            backgroundColor = ext.productiveBg,
+                            size = 38.dp
+                        )
+                        Column {
+                            Text("Daily Routine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "$activeRoutinesCount scheduled",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
 

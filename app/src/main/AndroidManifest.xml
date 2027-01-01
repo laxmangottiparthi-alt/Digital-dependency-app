@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Brief CPU wake when delivering Focus Session completion alert -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Restore user-scheduled routine reminders after device reboot -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Package visibility to resolve friendly names of launcher apps in usage stats -->
     <queries>
@@ -78,6 +80,26 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:theme="@style/Theme.DigitalBalance" />
+
+        <receiver
+            android:name=".alerts.RoutineAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".alerts.SmartAlertActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".alerts.AlertsBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

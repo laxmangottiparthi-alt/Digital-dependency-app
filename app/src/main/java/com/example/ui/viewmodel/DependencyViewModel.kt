@@ -35,6 +35,7 @@ import com.example.domain.DependencyAnalyzer
 import com.example.focus.FocusCompleteReceiver
 import com.example.focus.FocusLockManager
 import com.example.notifications.ReminderScheduler
+import com.example.ui.screens.SmartAlertsTab
 import com.example.usage.UsageStatsCollector
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -53,7 +54,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 
 enum class AppDestination {
-    DASHBOARD, APPS, ANALYSIS, BLOCK, FOCUS, REPORTS, SETTINGS
+    DASHBOARD, APPS, ANALYSIS, BLOCK, FOCUS, SMART_ALERTS, REPORTS, SETTINGS
 }
 
 data class FocusTimerState(
@@ -137,6 +138,9 @@ class DependencyViewModel(
 
     private val _analysisSubTab = MutableStateFlow(AnalysisSubTab.OVERVIEW)
     val analysisSubTab: StateFlow<AnalysisSubTab> = _analysisSubTab.asStateFlow()
+
+    private val _smartAlertsTab = MutableStateFlow(SmartAlertsTab.OVERVIEW)
+    val smartAlertsTab: StateFlow<SmartAlertsTab> = _smartAlertsTab.asStateFlow()
 
     private val _hasUsagePermission = MutableStateFlow(false)
     private val _isSyncing = MutableStateFlow(false)
@@ -420,6 +424,15 @@ class DependencyViewModel(
 
     fun setAnalysisSubTab(tab: AnalysisSubTab) {
         _analysisSubTab.value = tab
+    }
+
+    fun openSmartAlerts(tab: SmartAlertsTab = SmartAlertsTab.OVERVIEW) {
+        _smartAlertsTab.value = tab
+        _activeDestination.value = AppDestination.SMART_ALERTS
+    }
+
+    fun showSnackbar(message: String) {
+        _snackbarMessage.value = message
     }
 
     fun selectFocusMode(mode: FocusModeType) {
